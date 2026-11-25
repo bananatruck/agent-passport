@@ -209,7 +209,21 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
       invalidate();
       throw error;
     }
-    if (response.status === 404) invalidate();
+    let rpc: unknown = null;
+    try { rpc = typeof init?.body === "string" ? JSON.parse(init.body) : null; } catch { /* not JSON-RPC */ }
+    const method = rpc && typeof rpc === "object" && "method" in rpc ? rpc.method : undefined;
+    // A failed initialize leaves the runtime holding a rejected initialization promise; evict
+    // the client so a later resolution starts a fresh session. Tool errors on an established
+    // session are left alone.
+    if (response.status === 404 || (method === "initialize" && !response.ok)) invalidate();
+    // The runtime returns from a notification before it checks the status, and would go on to
+    // list tools on a session the server refused to start. Fail the step and evict instead.
+    if (method === "notifications/initialized" && !response.ok) {
+      clearTimeout(timer);
+      invalidate();
+      void response.body?.cancel().catch(() => {});
+      throw new TypeError(`Agent Passport: the MCP server at ${url} refused notifications/initialized with HTTP ${response.status}.`);
+    }
     if (!response.body) {
       clearTimeout(timer);
       return response;
@@ -233,15 +247,13 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
       }),
     );
     let checked = capped;
-    try {
-      const rpc: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : null;
-      if (rpc && typeof rpc === "object" && "id" in rpc && (typeof rpc.id === "string" || typeof rpc.id === "number")) {
-        // The runtime retains rejected initialization promises. Evict that client even
-        // when transport succeeded, so a later resolution can start a fresh session.
-        const initialization = "method" in rpc && rpc.method === "initialize";
-        checked = capped.pipeThrough(mcpResponseTransform(rpc.id, response.headers.get("content-type") ?? "", initialization ? invalidate : undefined));
-      }
-    } catch { /* A request without a JSON-RPC body still gets the transport limits. */ }
+    if (rpc && typeof rpc === "object" && "id" in rpc && (typeof rpc.id === "string" || typeof rpc.id === "number")) {
+      // The runtime retains rejected initialization promises. Evict that client even
+      // when transport succeeded, so a later resolution can start a fresh session.
+      // A successful response must carry the reply; the runtime reads an error status itself.
+      checked = capped.pipeThrough(mcpResponseTransform(rpc.id, response.headers.get("content-type") ?? "", method === "initialize" ? invalidate : undefined, response.ok));
+    }
+    // A request without a JSON-RPC body still gets the transport limits.
     const reader = checked.getReader();
     const recoverable = new ReadableStream<Uint8Array>({
       async pull(controller) {

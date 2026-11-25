@@ -703,6 +703,38 @@ describe("installPassportGuard", () => {
     expect(sent.filter(r => r.method === "tools/call")).toHaveLength(stage === "expired" ? 1 : 0);
   });
 
+  it.each(["initialize HTTP 503", "notifications/initialized HTTP 503", "initialize SSE without a matching reply"])("evicts the MCP client when %s, so the next resolution initializes again", async stage => {
+    const endpoint = "https://mcp.example/mcp";
+    const engine = await bootEngine();
+    engine.top.manifest.allowed_peers.push(endpoint);
+    const sent: { method: string; session: string | null }[] = [];
+    let failed = false;
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) !== endpoint) return inner(input, init);
+      const rpc = JSON.parse(String(init?.body));
+      sent.push({ method: rpc.method, session: new Headers(init?.headers).get("mcp-session-id") });
+      const old = { "Mcp-Session-Id": "old-session" };
+      if (!failed && stage.startsWith(rpc.method + " ")) {
+        failed = true;
+        if (stage.endsWith("HTTP 503")) return new Response("Service Unavailable", { status: 503, headers: { ...old, "Content-Type": "text/plain" } });
+        const other = { jsonrpc: "2.0", id: rpc.id + 7, result: {} };
+        return new Response(`data: ${JSON.stringify(other)}\n\n`, { headers: { ...old, "Content-Type": "text/event-stream" } });
+      }
+      const result = rpc.id === undefined ? null : { jsonrpc: "2.0", id: rpc.id, result: rpc.method === "tools/list" ? { tools: [] } : {} };
+      return result ? Response.json(result, { headers: old }) : new Response(null, { status: 202 });
+    };
+    guard = installPassportGuard(engine, { pins: null });
+    const first = await engine.resolveMcp(endpoint, null, {}, engine.top.manifest);
+    await expect(first.listTools()).rejects.toThrow();
+    const before = sent.length;
+    const second = await engine.resolveMcp(endpoint, null, {}, engine.top.manifest);
+    const third = await engine.resolveMcp(endpoint, null, {}, engine.top.manifest);
+    await Promise.all([second.listTools(), third.listTools()]);
+    expect(sent[before]).toEqual({ method: "initialize", session: null });
+    expect(sent.slice(before).filter(r => r.method === "initialize")).toHaveLength(1);
+  });
+
   it("keeps a partner's published link grant out of the top site's closed policy", async () => {
     const files = peerFiles("Answer ferry times.");
     serveJson(PEER, { ...files, "/agent-manifest.json": { ...files["/agent-manifest.json"], allowed_peers: [OTHER] }, "/links.json": { networks: { harbor_ferry: { rooms: `${OTHER}/mcp` } } } });
