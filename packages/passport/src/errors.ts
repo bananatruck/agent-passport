@@ -6,3 +6,12 @@ export class PassportError extends Error {
     this.name = "PassportError";
   }
 }
+
+/** A response was accepted (its status and headers arrived) but its body could not be read to the end. */
+export class ResponseBodyError extends PassportError {
+  readonly afterResponse = true;
+  constructor(message: string) {
+    super("NETWORK_ERROR", message);
+    this.name = "ResponseBodyError";
+  }
+}

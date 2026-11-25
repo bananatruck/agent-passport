@@ -1,5 +1,5 @@
 import { canonicalJson, sha256Hex } from "./canonical.js";
-import { PassportError } from "./errors.js";
+import { PassportError, ResponseBodyError } from "./errors.js";
 import { fetchArtifact } from "./fetch.js";
 import { isObject, ownJsonValue, parseStrictJson } from "./json.js";
 import type { JsonValue } from "./json.js";
@@ -107,10 +107,12 @@ export async function inspectPeer(input: string, options: InspectOptions = {}): 
       report.checks.push({ id: stage, status: "info", category: "verified", title: artifact.status === 404 ? "No published links" : "Published links read", detail: artifact.status === 404 ? "links.json returned 404; the runtime uses no published bindings." : "The selected links.json entry is merged before runtime substitutions." });
     } catch (error) {
       // Fall back to "no published links" only where the runtime would also end up with none:
-      // a 404, another non-2xx status, or a network failure. A 200 with an unusable body, a redirect
-      // (which the runtime would follow) or a timeout (it has none) could give the runtime links.
+      // a 404, another non-2xx status, or a network failure before any response. A 200 with an
+      // unusable or interrupted body, a redirect (which the runtime would follow) or a timeout
+      // (it has none) could give the runtime links.
       const code = error instanceof PassportError ? error.code : "DEFINITION_SHAPE";
-      if (linksAnswered || !["HTTP_STATUS", "NETWORK_ERROR"].includes(code)) throw new PassportError(error instanceof PassportError ? error.code : "DEFINITION_SHAPE", `links.json exists but cannot be used: ${error instanceof Error ? error.message : String(error)} The runtime's own parser might read it differently, so it is refused.`);
+      const interrupted = error instanceof ResponseBodyError;
+      if (linksAnswered || interrupted || !["HTTP_STATUS", "NETWORK_ERROR"].includes(code)) throw new PassportError(error instanceof PassportError ? error.code : "DEFINITION_SHAPE", `links.json exists but cannot be used: ${error instanceof Error ? error.message : String(error)} The runtime's own parser might read it differently, so it is refused.`);
       published = {};
       report.checks.push({ id: stage, status: "info", category: "verified", title: "Published links unavailable", detail: `${error instanceof PassportError ? error.code + ": " : ""}${error instanceof Error ? error.message : String(error)} The runtime uses no published bindings; the guard must serve a 404.` });
     }

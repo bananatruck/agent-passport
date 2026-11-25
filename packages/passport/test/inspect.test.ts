@@ -106,6 +106,19 @@ describe("inspection and runtime structure", () => {
     expect(r.network?.links).toEqual({});
     expect(r.checks).toContainEqual(expect.objectContaining({ id: "fetch.links", status: "info", title: "Published links unavailable" }));
   });
+  it("refuses a links.json whose body fails after a 200, but keeps the fallback for a failure before any response", async () => {
+    const failingBody = () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"networks":'));
+        controller.error(new TypeError("connection reset"));
+      },
+    }), { headers: { "Content-Type": "application/json" } });
+    const afterHeaders = await inspectPeer(peer, { fetch: fakeFetch({ ...routes(), "https://peer.example/agents/links.json": failingBody }) });
+    expect(afterHeaders.verdict).toBe("refused");
+    const beforeHeaders = await inspectPeer(peer, { fetch: fakeFetch({ ...routes(), "https://peer.example/agents/links.json": () => Promise.reject(new TypeError("connection refused")) }) });
+    expect(beforeHeaders.verdict).toBe("unreviewed");
+    expect(beforeHeaders.network?.links).toEqual({});
+  });
   it("fails closed on malformed or duplicate-key primary JSON", async () => {
     const r = await inspectPeer(peer, { fetch: fakeFetch({ ...routes(), "https://peer.example/agents/transit.json": '{"tools":[],"tools":[]}' }) });
     expect(codes(r)).toContain("DUPLICATE_KEY");

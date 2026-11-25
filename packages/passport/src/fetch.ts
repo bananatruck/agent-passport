@@ -1,5 +1,5 @@
 import { sha256Hex } from "./canonical.js";
-import { PassportError } from "./errors.js";
+import { PassportError, ResponseBodyError } from "./errors.js";
 import type { Artifact, Check, Limits } from "./types.js";
 
 export interface FetchContext {
@@ -62,7 +62,12 @@ export async function fetchArtifact(url: string, kind: Artifact["kind"], ctx: Fe
     let size = 0;
     if (reader) {
       while (true) {
-        const chunk = await reader.read();
+        let chunk: ReadableStreamReadResult<Uint8Array>;
+        try { chunk = await reader.read(); }
+        catch (error) {
+          if (error instanceof PassportError) throw error;
+          throw new ResponseBodyError(`${kind} answered HTTP ${response.status} at ${url}, but its body failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
         if (chunk.done) break;
         size += chunk.value.byteLength;
         if (size > limit) throw new PassportError("TOO_LARGE", `${kind} body exceeds ${limit} bytes.`);
