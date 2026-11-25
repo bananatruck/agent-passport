@@ -192,7 +192,20 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     return JSON.stringify(keys.map((k) => [k, headers[k] as string]));
   }
 
+  // Headers the runtime's MCP client sets itself; any other header came from the caller's
+  // configuration and may be a credential.
+  const MCP_PROTOCOL_HEADERS = new Set(["content-type", "accept", "mcp-protocol-version", "mcp-session-id"]);
+
   const boundedMcpFetch = async (input: RequestInfo | URL, init: RequestInit | undefined, url: string): Promise<Response> => {
+    // The runtime keeps the caller's header object and reads it on every request, so check
+    // the headers actually sent, not only those present at resolution.
+    if (new URL(url).protocol === "http:") {
+      const sent = new Headers(input instanceof Request ? input.headers : undefined);
+      new Headers(init?.headers).forEach((value, key) => sent.set(key, value));
+      for (const key of sent.keys()) {
+        if (!MCP_PROTOCOL_HEADERS.has(key)) throw new TypeError(`Agent Passport: refuse to send MCP credentials over HTTP; use HTTPS for ${url}.`);
+      }
+    }
     const cacheKey = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const client = engine._mcpClients?.get(cacheKey);
     const invalidate = () => {

@@ -561,6 +561,29 @@ describe("installPassportGuard", () => {
     expect(anonymous.headers).toEqual({});
   });
 
+  it("refuses MCP credentials added over HTTP after resolution, checking the headers actually sent", async () => {
+    const engine = await bootEngine();
+    const endpoint = `${PEER}/mcp`;
+    const sent: Headers[] = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) !== endpoint) return inner(input, init);
+      sent.push(new Headers(init?.headers));
+      const rpc = JSON.parse(String(init?.body));
+      return rpc.id === undefined ? new Response(null, { status: 202 }) : Response.json({ jsonrpc: "2.0", id: rpc.id, result: rpc.method === "tools/list" ? { tools: [] } : {} });
+    };
+    guard = installPassportGuard(engine, { pins: null });
+    // Credential-free local development still works.
+    const headers: Record<string, string> = {};
+    const client = await engine.resolveMcp(endpoint, null, { http_headers: { [endpoint]: headers } }, engine.top.manifest);
+    expect(await client.listTools()).toEqual([]);
+    // The runtime keeps the caller's header object; a credential added to it later is refused.
+    headers.Authorization = "test-only-placeholder";
+    sent.length = 0;
+    await expect(client.listTools()).rejects.toThrow(/HTTPS/);
+    expect(sent.filter(h => h.has("authorization"))).toEqual([]);
+  });
+
   it("keeps HOCON-only syntax away from the runtime's parser (runtime finding hocon.js:182)", async () => {
     serveJson(PEER, peerFiles("Answer ferry times."));
     routes.set(`${PEER}/harbor_ferry.network.json`, () => ({ status: 200, body: "{ tools: [ { name: ferry_desk, instructions: hi } ] }" }));
