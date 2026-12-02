@@ -162,6 +162,8 @@ interface EngineState {
   runningTurns: Set<number>;
   quarantines: Set<{ refs: Set<unknown>; turns: Set<number>; spans: Set<string> }>;
   networkLoads: Map<string, Promise<void>>;
+  /** Checked digest of each session a guard compiled, so a later installation can reuse it. */
+  sessionDigests: WeakMap<object, string>;
 }
 const engineStates = new WeakMap<object, EngineState>();
 
@@ -208,7 +210,12 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     trace.export = () => ({ ...originalTraceExport.call(trace), truncated: omittedEvents > 0, omittedEvents });
   }
   const reports = new Map<string, PassportReport>();
-  const sessionDigests = new Map<unknown, string>();
+  // Lookups by any value; only object sessions are recorded.
+  const sessionDigests = {
+    has: (session: unknown) => typeof session === "object" && session !== null && state.sessionDigests.has(session),
+    get: (session: unknown) => (typeof session === "object" && session !== null ? state.sessionDigests.get(session) : undefined),
+    set: (session: unknown, digest: string) => { if (typeof session === "object" && session !== null) state.sessionDigests.set(session, digest); },
+  };
   // URL -> verified file, active only while the original resolveRemote runs for that partner.
   const served = new Map<string, ServedFile>();
   // Partner origins currently being compiled: any request to them that is not a served file is refused.
@@ -239,7 +246,7 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   // otherwise share the older catalog. Unrelated partners never wait for each other here.
   let shared = engineStates.get(engine);
   if (!shared) {
-    shared = { turnCount: 0, runningTurns: new Set(), quarantines: new Set(), networkLoads: new Map() };
+    shared = { turnCount: 0, runningTurns: new Set(), quarantines: new Set(), networkLoads: new Map(), sessionDigests: new WeakMap() };
     engineStates.set(engine, shared);
   }
   const state = shared;

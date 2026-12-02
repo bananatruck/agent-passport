@@ -1278,6 +1278,18 @@ describe("installPassportGuard", () => {
     expect(fresh.presentation?.components).toHaveLength(1);
   });
 
+  it("lets a later installation reuse a session an earlier one compiled from the same checked content", async () => {
+    serveJson(PEER, peerFiles("Answer ferry times."));
+    const engine = await bootEngine();
+    const first = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true });
+    const session = await engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    first.uninstall();
+    guard = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true });
+    log.length = 0;
+    expect(await engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest)).toBe(session);
+    expect(peerRequests()).toEqual([]);
+  });
+
   it("makes a later installation wait for an earlier installation's unfinished discovery of the same network", async () => {
     const v1 = peerFiles("Answer ferry times.");
     serveJson(PEER, { ...v1, "/agent-manifest.json": { ...v1["/agent-manifest.json"], actions: { version: 1, bridge: "/bridge-v1.html" } } });
