@@ -1278,16 +1278,35 @@ describe("installPassportGuard", () => {
     expect(fresh.presentation?.components).toHaveLength(1);
   });
 
-  it("lets a later installation reuse a session an earlier one compiled from the same checked content", async () => {
-    serveJson(PEER, peerFiles("Answer ferry times."));
+  it("re-checks a session an earlier installation loaded, reuses it when the checked content is the same, and keeps its partner's context", async () => {
+    const files = peerFiles("Answer ferry times.");
+    const mcpUrl = `${OTHER}/mcp`;
+    serveJson(PEER, {
+      ...files,
+      "/agent-manifest.json": { ...files["/agent-manifest.json"], allowed_peers: [PEER], networks: [...files["/agent-manifest.json"].networks, { name: "support", front_man: "help", hocon: "support.json" }] },
+      "/harbor_ferry.network.json": { ...files["/harbor_ferry.network.json"], tools: [{ ...files["/harbor_ferry.network.json"].tools[0], tools: [mcpUrl] }] },
+      "/support.json": { tools: [{ name: "help", instructions: "Peer support." }] },
+    });
+    routes.set(mcpUrl, () => ({ status: 200, body: "x".repeat(4096), type: "application/json" }));
     const engine = await bootEngine();
     const first = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true });
     const session = await engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
     first.uninstall();
-    guard = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true });
-    log.length = 0;
+    // A later installation that would not approve this partner is asked again, not bypassed.
+    const strict = installPassportGuard(engine, { pins: null, parseHocon });
+    await expect(engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest)).rejects.toBeInstanceOf(PassportBlockedError);
+    strict.uninstall();
+    const reports: string[] = [];
+    guard = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true, onReport: r => reports.push(r.verdict), mcpLimits: { bytes: 1024, timeoutMs: 2000 } });
+    // The partner's root-relative references still resolve at the partner, before any new load.
+    const support = await engine.resolveRemote("/support", [], null, session.manifest);
+    expect(support.base).toBe(PEER);
+    // Same checked content: the session is reused, not replaced.
     expect(await engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest)).toBe(session);
-    expect(peerRequests()).toEqual([]);
+    expect(reports).toContain("unreviewed");
+    // The endpoints it declares keep the guard's bounds under this installation.
+    const response = await globalThis.fetch(mcpUrl, { method: "POST", body: "{}" });
+    await expect(response.text()).rejects.toThrow(/1024 bytes/);
   });
 
   it("makes a later installation wait for an earlier installation's unfinished discovery of the same network", async () => {

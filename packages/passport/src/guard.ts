@@ -164,6 +164,11 @@ interface EngineState {
   networkLoads: Map<string, Promise<void>>;
   /** Checked digest of each session a guard compiled, so a later installation can reuse it. */
   sessionDigests: WeakMap<object, string>;
+  /** Partner manifest -> the base it was loaded from, for its root-relative references. */
+  manifestBases: WeakMap<object, string>;
+  /** Endpoints declared by loaded partners, which the guard bounds whichever installation runs. */
+  restTargets: Set<string>;
+  mcpEndpoints: Set<string>;
 }
 const engineStates = new WeakMap<object, EngineState>();
 
@@ -186,7 +191,14 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   const originalResolveLink = engine.resolveLink;
   const originalSubmitActions = engine.submitActions;
   const topAllowedPeers = new Set(engine.runtimeAllowedPeers);
-  const manifestBases = new Map<unknown, string>();
+  const manifestBases = {
+    get: (manifest: unknown) => (typeof manifest === "object" && manifest !== null ? state.manifestBases.get(manifest) : undefined),
+    set: (manifest: unknown, base: string) => { if (typeof manifest === "object" && manifest !== null) state.manifestBases.set(manifest, base); },
+  };
+  // Sessions this installation approved itself. A session approved by an earlier installation
+  // is inspected again here, under this installation's pins and approval callbacks, and reused
+  // only when its checked content is the same.
+  const approvedHere = new WeakSet<object>();
   const wrappedMcpClients = new Map<object, () => void>();
   // The MCP client whose request is being sent right now, when known (set synchronously).
   let sendingClient: unknown = undefined;
@@ -246,7 +258,7 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   // otherwise share the older catalog. Unrelated partners never wait for each other here.
   let shared = engineStates.get(engine);
   if (!shared) {
-    shared = { turnCount: 0, runningTurns: new Set(), quarantines: new Set(), networkLoads: new Map(), sessionDigests: new WeakMap() };
+    shared = { turnCount: 0, runningTurns: new Set(), quarantines: new Set(), networkLoads: new Map(), sessionDigests: new WeakMap(), manifestBases: new WeakMap(), restTargets: new Set(), mcpEndpoints: new Set() };
     engineStates.set(engine, shared);
   }
   const state = shared;
@@ -285,8 +297,8 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   };
   // Endpoints declared by partners the guard has loaded. The runtime calls them later without
   // further checks, so the guard tightens those calls from outside the runtime.
-  const restTargets = new Set<string>();
-  const mcpEndpoints = new Set<string>();
+  const restTargets = state.restTargets;
+  const mcpEndpoints = state.mcpEndpoints;
   const mcpTimeoutMs = options.mcpLimits?.timeoutMs ?? 60_000;
   const mcpBytes = options.mcpLimits?.bytes ?? 5 * 1024 * 1024;
   const mcpCredentialFingerprint = new Map<string, string>();
@@ -504,7 +516,7 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     const lastSeg = target.pathname.split("/").filter(Boolean).pop() ?? "";
     engine.registry.checkCycle(chain, origin, lastSeg);
     const cached = engine.registry.get(origin, lastSeg);
-    if (cached && sessionDigests.has(cached)) return cached;
+    if (cached && typeof cached === "object" && approvedHere.has(cached)) return cached;
 
     const context: GuardContext = { ref, networkUrl: target.href };
     const report = await inspectPeer(target.href, {
@@ -614,6 +626,8 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
         // Another resolution of the same partner may have compiled it while this one waited.
         const compiled = engine.registry.get(origin, lastSeg);
         if (compiled && sessionDigests.get(compiled) === report.digest?.combined) {
+          if (typeof compiled === "object") approvedHere.add(compiled);
+          if (compiled && typeof compiled === "object" && "manifest" in compiled) manifestBases.set(compiled.manifest, origin);
           remember(report);
           options.onDecision?.(report, true, context);
           return compiled;
@@ -670,6 +684,7 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
           });
           const session = await originalResolveRemote.call(receiver, target.href, chain, parentSpan, sourceManifest);
           sessionDigests.set(session, report.digest!.combined);
+          if (session && typeof session === "object") approvedHere.add(session);
           if (session && typeof session === "object" && "manifest" in session) manifestBases.set(session.manifest, origin);
           remember(report);
           options.onDecision?.(report, true, context);
