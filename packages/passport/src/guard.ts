@@ -29,6 +29,8 @@ export interface NsdeployEngine {
   _mcpClients?: Map<string, unknown>;
   /** The runtime's action registry: entries carry the base and network they were discovered for. */
   actions?: { entries: Map<string, { base?: unknown; network?: unknown }>; remoteLoads?: Map<string, unknown> };
+  /** Action proposals the runtime keeps so a later submission can run them, by turn. */
+  actionPresentations?: Map<string, { components?: { kind?: unknown; action?: unknown; submit?: { actions?: { action?: unknown }[] } }[] }>;
   _compile?(...args: unknown[]): Promise<unknown>;
   runtimeAllowedPeers?: Set<string>;
   resolveLink?(reference: string, network: unknown, base: string, parentSpan: unknown): Promise<unknown>;
@@ -179,6 +181,9 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   // that have not started compiling, but one already compiling keeps its verified fetch scope
   // until its _compile ends, so the runtime never reads the partner's live files instead.
   let compiling = 0;
+  // Settles on uninstall, so resolutions queued behind another partner's work stop waiting.
+  let markUninstalled!: () => void;
+  const uninstalled = new Promise<void>((resolve) => (markUninstalled = resolve));
   // One partner network ("origin::name") is resolved by one guarded resolution at a time,
   // through its action discovery. The runtime keys a network's action catalog by origin and
   // name only, so a newer version compiled while an older one is still discovering would
@@ -462,7 +467,10 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     const settled = new Promise<void>((resolve) => (networkDone = resolve));
     networkLoads.set(networkKey, settled);
     try {
-      await earlier;
+      // The earlier resolution may be waiting on a visitor in its action discovery; uninstall
+      // ends this wait at once instead.
+      await Promise.race([earlier, uninstalled]);
+      if (!installed) block("the guard was uninstalled before the checked files could be loaded.");
       return await compileChecked();
     } finally {
       networkDone();
@@ -473,7 +481,7 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
       const previous = compileQueue;
       let releaseQueue!: () => void;
       compileQueue = new Promise<void>((resolve) => (releaseQueue = resolve));
-      await previous;
+      await Promise.race([previous, uninstalled]);
       try {
         // Approval and the queue can both outlast the guard. Once it is uninstalled, nothing
         // would serve the checked bytes to a compile that starts now.
@@ -493,8 +501,15 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
           // The replaced version's action catalog goes with it, so the runtime discovers the
           // actions the newly approved manifest declares instead of reusing the old bridge's.
           engine.actions?.remoteLoads?.delete(networkKey);
+          const replaced = new Set<unknown>();
           for (const [ref, action] of engine.actions?.entries ?? []) {
-            if (action.base === origin && action.network === lastSeg) engine.actions!.entries.delete(ref);
+            if (action.base === origin && action.network === lastSeg) { replaced.add(ref); engine.actions!.entries.delete(ref); }
+          }
+          // A proposal shown for the replaced version expires with it. Otherwise a later
+          // submission would run whatever the new version registers under the same name.
+          for (const [turn, presentation] of engine.actionPresentations ?? []) {
+            const bound = (presentation.components ?? []).flatMap((c) => (c.kind === "action" ? [c.action] : (c.submit?.actions ?? []).map((b) => b.action)));
+            if (bound.some((ref) => replaced.has(ref))) engine.actionPresentations!.delete(turn);
           }
         }
         // Page fetches may read checked bytes, but cannot consume them. Only completion of
@@ -602,6 +617,7 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     reports,
     uninstall() {
       installed = false;
+      markUninstalled();
       for (const restore of wrappedMcpClients.values()) restore();
       wrappedMcpClients.clear();
       engine.resolveRemote = originalResolveRemote;

@@ -950,7 +950,11 @@ describe("installPassportGuard", () => {
     // The older version's action discovery is still running (the bridge needs a browser, so it is stood in for here).
     let discovered!: () => void;
     (engine.actions as typeof engine.actions & { remoteLoads?: Map<string, Promise<void>> }).remoteLoads = new Map([[`${PEER}::harbor_ferry`, new Promise<void>(r => { discovered = r; })]]);
-    engine.actions.register({ base: PEER, network: "harbor_ferry" }, { name: "book", description: "Book a ferry", inputSchema: { type: "object", properties: {} }, availability: "bridge" }, async () => ({}));
+    const book = engine.actions.register({ base: PEER, network: "harbor_ferry" }, { name: "book", description: "Book a ferry", inputSchema: { type: "object", properties: {} }, availability: "bridge" }, async () => ({}));
+    // A proposal shown for the older version must expire with it, not reach whatever the newer one registers under that name.
+    engine.actionPresentations.set("older-turn", { components: [{ kind: "action", id: "book", action: book, arguments: {} }] });
+    engine.actionPresentations.set("form-turn", { components: [{ kind: "form", id: "trip", submit: { actions: [{ action: book }] } }] });
+    engine.actionPresentations.set("unrelated-turn", { components: [{ kind: "action", id: "save", action: `${OTHER}/partner#save`, arguments: {} }] });
     let reported!: () => void;
     const firstReport = new Promise<void>(r => { reported = r; });
     guard = installPassportGuard(engine, {
@@ -971,6 +975,28 @@ describe("installPassportGuard", () => {
     expect(session.network.getAgentSpec("ferry_desk").instructions).toBe("Answer ferry times and fares.");
     expect(engine.registry.get(PEER, "harbor_ferry")).toBe(session);
     expect(engine.actions.catalog({ base: PEER, network: "harbor_ferry" })).toEqual([]);
+    expect([...engine.actionPresentations.keys()]).toEqual(["unrelated-turn"]);
+  });
+
+  it("settles a resolution queued behind the same partner's action discovery when the guard is uninstalled", async () => {
+    const v1 = peerFiles("Answer ferry times.");
+    serveJson(PEER, { ...v1, "/agent-manifest.json": { ...v1["/agent-manifest.json"], actions: { version: 1, bridge: "/bridge-v1.html" } } });
+    const engine = await bootEngine();
+    let discovered!: () => void;
+    (engine.actions as typeof engine.actions & { remoteLoads?: Map<string, Promise<void>> }).remoteLoads = new Map([[`${PEER}::harbor_ferry`, new Promise<void>(r => { discovered = r; })]]);
+    let reported!: () => void;
+    const firstReport = new Promise<void>(r => { reported = r; });
+    const handle = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true, onReport: () => { serveJson(PEER, peerFiles("Answer ferry times and fares.")); reported(); } });
+    const older = engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    await firstReport;
+    const newer = engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    newer.catch(() => {});
+    await new Promise(r => setTimeout(r, 20));
+    handle.uninstall();
+    // The older version's discovery (a popup in a browser) is still waiting; the queued one does not wait for it.
+    await expect(newer).rejects.toBeInstanceOf(PassportBlockedError);
+    discovered();
+    await older;
   });
 
   it("does not load a partner whose approval was still pending when the guard was uninstalled", async () => {
