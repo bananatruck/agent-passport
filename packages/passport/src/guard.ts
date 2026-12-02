@@ -28,7 +28,13 @@ export interface NsdeployEngine {
   resolveMcp(ref: string | { url: string }, parentSpan: unknown, slyData: unknown, sourceManifest: unknown): Promise<unknown>;
   _mcpClients?: Map<string, unknown>;
   /** The runtime's action registry: entries carry the base and network they were discovered for. */
-  actions?: { entries: Map<string, { base?: unknown; network?: unknown }>; remoteLoads?: Map<string, unknown> };
+  actions?: {
+    entries: Map<string, { base?: unknown; network?: unknown }>;
+    remoteLoads?: Map<string, unknown>;
+    validatePresentation?(result: unknown, allowed: Set<unknown>): unknown;
+  };
+  runTurn?(...args: unknown[]): Promise<unknown>;
+  rememberActionPresentation?(result: unknown): unknown;
   /** Action proposals the runtime keeps so a later submission can run them, by turn. */
   actionPresentations?: Map<string, { components?: { kind?: unknown; action?: unknown; submit?: { actions?: { action?: unknown }[] } }[] }>;
   _compile?(...args: unknown[]): Promise<unknown>;
@@ -195,6 +201,23 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   // name only, so a newer version compiled while an older one is still discovering would
   // otherwise share the older catalog. Unrelated partners never wait for each other here.
   const networkLoads = new Map<string, Promise<void>>();
+  // Action references keep one name across versions of a partner, and a running turn holds
+  // the references it was given. When a version is replaced, its references stay unusable
+  // until every turn that was running then has ended, so a proposal made for the old version
+  // cannot bind the new version's action of the same name.
+  let turnCount = 0;
+  const runningTurns = new Set<number>();
+  const quarantines = new Set<{ refs: Set<unknown>; turns: Set<number> }>();
+  const quarantined = (): Set<unknown> => {
+    const refs = new Set<unknown>();
+    for (const q of quarantines) for (const ref of q.refs) refs.add(ref);
+    return refs;
+  };
+  const boundRefs = (presentation: unknown): unknown[] => {
+    const components = (presentation as { components?: unknown } | null | undefined)?.components;
+    if (!Array.isArray(components)) return [];
+    return components.flatMap((c: { kind?: unknown; action?: unknown; submit?: { actions?: { action?: unknown }[] } }) => (c.kind === "action" ? [c.action] : (c.submit?.actions ?? []).map((b) => b.action)));
+  };
   const restoreFetch = () => {
     if (globalThis.fetch === guardedFetch) globalThis.fetch = originalFetch;
   };
@@ -534,9 +557,9 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
           // A proposal shown for the replaced version expires with it. Otherwise a later
           // submission would run whatever the new version registers under the same name.
           for (const [turn, presentation] of engine.actionPresentations ?? []) {
-            const bound = (presentation.components ?? []).flatMap((c) => (c.kind === "action" ? [c.action] : (c.submit?.actions ?? []).map((b) => b.action)));
-            if (bound.some((ref) => replaced.has(ref))) engine.actionPresentations!.delete(turn);
+            if (boundRefs(presentation).some((ref) => replaced.has(ref))) engine.actionPresentations!.delete(turn);
           }
+          if (replaced.size && runningTurns.size) quarantines.add({ refs: replaced, turns: new Set(runningTurns) });
         }
         // Page fetches may read checked bytes, but cannot consume them. Only completion of
         // this resolution's _compile releases them, before any action-discovery prompt.
@@ -636,6 +659,41 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     return originalSubmitActions.call(receiver, input);
   };
 
+  const originalRunTurn = engine.runTurn;
+  const guardedRunTurn = async function (this: unknown, ...args: unknown[]): Promise<unknown> {
+    const id = ++turnCount;
+    runningTurns.add(id);
+    try {
+      return await originalRunTurn!.apply(this, args);
+    } finally {
+      runningTurns.delete(id);
+      for (const q of quarantines) {
+        q.turns.delete(id);
+        if (!q.turns.size) quarantines.delete(q);
+      }
+    }
+  };
+  if (originalRunTurn) engine.runTurn = guardedRunTurn;
+  const actions = engine.actions;
+  const hadOwnValidate = !!actions && Object.hasOwn(actions, "validatePresentation");
+  const originalValidate = actions?.validatePresentation;
+  const guardedValidate = function (this: unknown, result: unknown, allowed: Set<unknown>): unknown {
+    const refs = quarantined();
+    return originalValidate!.call(this, result, refs.size ? new Set([...allowed].filter((ref) => !refs.has(ref))) : allowed);
+  };
+  if (actions && originalValidate) actions.validatePresentation = guardedValidate;
+  const originalRemember = engine.rememberActionPresentation;
+  const guardedRemember = function (this: unknown, result: unknown): unknown {
+    // A proposal validated before the replacement can still reach the end of its turn.
+    const presentation = (result as { presentation?: unknown } | null | undefined)?.presentation;
+    const refs = quarantined();
+    if (refs.size && actions?.validatePresentation && boundRefs(presentation).some((ref) => refs.has(ref))) {
+      actions.validatePresentation(result, new Set(boundRefs(presentation)));
+    }
+    return originalRemember!.call(this, result);
+  };
+  if (originalRemember) engine.rememberActionPresentation = guardedRemember;
+
   engine.resolveRemote = guardedResolveRemote;
   engine.resolveMcp = guardedResolveMcp;
 
@@ -650,6 +708,12 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
       engine.resolveMcp = originalResolveMcp;
       if (originalResolveLink) engine.resolveLink = originalResolveLink;
       if (originalSubmitActions) engine.submitActions = originalSubmitActions;
+      if (originalRunTurn && engine.runTurn === guardedRunTurn) engine.runTurn = originalRunTurn;
+      if (originalRemember && engine.rememberActionPresentation === guardedRemember) engine.rememberActionPresentation = originalRemember;
+      if (actions && actions.validatePresentation === guardedValidate) {
+        if (hadOwnValidate) actions.validatePresentation = originalValidate;
+        else delete actions.validatePresentation;
+      }
       if (trace && originalTraceExport) { trace.removeEventListener("event", trimTrace); trace.export = originalTraceExport; }
       // A compile that is reading checked bytes restores fetch itself when it ends.
       if (compiling === 0) restoreFetch();
