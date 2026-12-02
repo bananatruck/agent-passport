@@ -1,6 +1,6 @@
 // Findings from the full-repository review (round 6) in the library's own code.
 import { describe, expect, it } from "vitest";
-import { inspectPeer } from "../src/index.js";
+import { effectiveConfig, inspectPeer } from "../src/index.js";
 import { fetchArtifact } from "../src/fetch.js";
 import { DEFAULT_LIMITS } from "../src/limits.js";
 import type { Check } from "../src/types.js";
@@ -36,6 +36,22 @@ describe("inspection limits and addresses", () => {
     const m = { ...manifest(), networks: [{ name: "transit", front_man: "desk", hocon }] };
     const report = await inspect(m);
     expect(codes(report.checks)).toContain("DEFINITION_SHAPE");
+  });
+  it.each(["GET GET", "GE/T", ""])("refuses a REST method %j that is not an HTTP token, but treats an empty one as GET", async method => {
+    const d = { tools: [{ name: "desk", instructions: "Help.", tools: ["api"] }, { name: "api", toolbox: "requests_get", args: { url: "https://peer.example/api", method } }] };
+    const report = await inspect(manifest(), d);
+    if (method === "") expect(codes(report.checks)).not.toContain("DEFINITION_SHAPE");
+    else expect(codes(report.checks)).toContain("DEFINITION_SHAPE");
+  });
+});
+
+describe("expansion budget", () => {
+  it("counts characters as the checked text is serialized, so escaped control characters cannot slip past it", () => {
+    const nul = "\u0000".repeat(100);
+    const raw = { commondefs: { replacement_strings: { x: nul } }, tools: [{ name: "desk", instructions: "{x}{x}{x}" }] };
+    // 300 raw characters, but 1,800 once each NUL is written as \u0000.
+    expect(() => effectiveConfig(raw, {}, 1000)).toThrow(expect.objectContaining({ code: "TOO_LARGE" }));
+    expect(() => effectiveConfig({ ...raw, commondefs: { replacement_strings: { x: "a".repeat(100) } } }, {}, 1000)).not.toThrow();
   });
 });
 
