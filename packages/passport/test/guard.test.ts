@@ -260,6 +260,8 @@ describe("installPassportGuard", () => {
     serveJson(PEER, peerFiles("Answer ferry times."));
     serveJson(OTHER, peerFiles("Answer ferry times."));
     const cache = new Map<string, unknown>();
+    let prompting!: () => void;
+    const prompted = new Promise<void>(r => { prompting = r; });
     const fakeEngine = {
       top: { base: CALLER, manifest: callerFiles["/agent-manifest.json"] },
       registry: { get: (o: string, n: string) => cache.get(`${o}::${n}`), checkCycle: () => {} },
@@ -272,13 +274,15 @@ describe("installPassportGuard", () => {
         await this._compile(ref);
         const base = new URL("./", ref).href.replace(/\/$/, "");
         // Like action discovery waiting on a visitor prompt that never gets an answer.
-        if (base === PEER) await new Promise(() => {});
+        if (base === PEER) { prompting(); await new Promise(() => {}); }
         return { ref };
       },
     };
     guard = installPassportGuard(fakeEngine as unknown as Parameters<typeof installPassportGuard>[0], { pins: null, approveUnreviewed: async () => true });
     // This load never finishes; uninstall after the test refuses it if it is still waiting.
     fakeEngine.resolveRemote(`${PEER}/harbor_ferry`, [], null, null).catch(() => {});
+    // Start the other partner only once the first holds its unanswered prompt.
+    await prompted;
     const second = await Promise.race([
       fakeEngine.resolveRemote(`${OTHER}/harbor_ferry`, [], null, null),
       new Promise((r) => setTimeout(() => r("stalled"), 2000)),
