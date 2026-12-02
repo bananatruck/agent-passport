@@ -260,10 +260,11 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     let client: unknown;
     try {
       if (cached) {
-        // What that client would send: its configured headers, with its negotiated session ID
-        // (if any) over a configured one, as the runtime builds them.
-        const expected = new Headers(cached.headers ?? {});
-        if (cached.sessionId) expected.set("mcp-session-id", cached.sessionId);
+        // What that client would send, built as the runtime builds it: a plain object of its
+        // configured headers with the negotiated session ID assigned under "Mcp-Session-Id".
+        // Header names are case-insensitive, so a configured "mcp-session-id" is a separate
+        // property that fetch combines with the negotiated one; Headers does the same here.
+        const expected = new Headers({ ...(cached.headers as Record<string, string> | undefined), ...(cached.sessionId ? { "Mcp-Session-Id": cached.sessionId } : {}) });
         if (credentialsOf(expected) === credentialsOf(sent) && expected.get("mcp-session-id") === sent.get("mcp-session-id")) client = cached;
       }
     } catch { /* headers the runtime could not have sent either */ }

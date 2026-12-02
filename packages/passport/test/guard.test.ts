@@ -657,6 +657,30 @@ describe("installPassportGuard", () => {
     expect(await second.listTools()).toEqual([]);
   });
 
+  it("recognizes the sending client when a lowercase configured session header is sent with a negotiated one", async () => {
+    const engine = await bootEngine();
+    const endpoint = "https://mcp.example/mcp";
+    engine.top.manifest.allowed_peers.push(endpoint);
+    const methods: string[] = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) !== endpoint) return inner(input, init);
+      const rpc = JSON.parse(String(init?.body));
+      methods.push(rpc.method);
+      if (rpc.method === "initialize") return Response.json({ jsonrpc: "2.0", id: rpc.id, result: {} }, { headers: { "Mcp-Session-Id": "negotiated" } });
+      // The first session's notification is refused; later ones are accepted.
+      if (rpc.method === "notifications/initialized") return new Response(null, { status: methods.filter(m => m === rpc.method).length === 1 ? 503 : 202 });
+      return Response.json({ jsonrpc: "2.0", id: rpc.id, result: { tools: [] } });
+    };
+    guard = installPassportGuard(engine, { pins: null });
+    const slyData = { http_headers: { [endpoint]: { "mcp-session-id": "configured" } } };
+    const first = await engine.resolveMcp(endpoint, null, slyData, engine.top.manifest);
+    await expect(first.listTools()).rejects.toThrow(/notifications\/initialized/);
+    const second = await engine.resolveMcp(endpoint, null, slyData, engine.top.manifest);
+    expect(second).not.toBe(first);
+    expect(await second.listTools()).toEqual([]);
+  });
+
   it("evicts the MCP client when initialize succeeds without a body", async () => {
     const engine = await bootEngine();
     const endpoint = "https://mcp.example/mcp";
