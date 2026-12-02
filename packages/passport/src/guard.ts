@@ -259,7 +259,13 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     const cached = engine._mcpClients?.get(cacheKey) as { headers?: HeadersInit; sessionId?: string | null } | undefined;
     let client: unknown;
     try {
-      if (cached && credentialsOf(new Headers(cached.headers ?? {})) === credentialsOf(sent) && (cached.sessionId ?? null) === sent.get("mcp-session-id")) client = cached;
+      if (cached) {
+        // What that client would send: its configured headers, with its negotiated session ID
+        // (if any) over a configured one, as the runtime builds them.
+        const expected = new Headers(cached.headers ?? {});
+        if (cached.sessionId) expected.set("mcp-session-id", cached.sessionId);
+        if (credentialsOf(expected) === credentialsOf(sent) && expected.get("mcp-session-id") === sent.get("mcp-session-id")) client = cached;
+      }
     } catch { /* headers the runtime could not have sent either */ }
     const invalidate = () => {
       if (client && engine._mcpClients?.get(cacheKey) === client) engine._mcpClients?.delete(cacheKey);

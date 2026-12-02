@@ -635,6 +635,28 @@ describe("installPassportGuard", () => {
     expect(third).toBe(second);
   });
 
+  it("evicts a client whose configured session header was sent with its failed initialize", async () => {
+    const engine = await bootEngine();
+    const endpoint = "https://mcp.example/mcp";
+    engine.top.manifest.allowed_peers.push(endpoint);
+    const methods: string[] = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) !== endpoint) return inner(input, init);
+      const rpc = JSON.parse(String(init?.body));
+      methods.push(rpc.method);
+      if (methods.length === 1) return new Response("Service Unavailable", { status: 503, headers: { "Content-Type": "text/plain" } });
+      return rpc.id === undefined ? new Response(null, { status: 202 }) : Response.json({ jsonrpc: "2.0", id: rpc.id, result: rpc.method === "tools/list" ? { tools: [] } : {} });
+    };
+    guard = installPassportGuard(engine, { pins: null });
+    const slyData = { http_headers: { [endpoint]: { "Mcp-Session-Id": "configured" } } };
+    const first = await engine.resolveMcp(endpoint, null, slyData, engine.top.manifest);
+    await expect(first.listTools()).rejects.toThrow();
+    const second = await engine.resolveMcp(endpoint, null, slyData, engine.top.manifest);
+    expect(second).not.toBe(first);
+    expect(await second.listTools()).toEqual([]);
+  });
+
   it("evicts the MCP client when initialize succeeds without a body", async () => {
     const engine = await bootEngine();
     const endpoint = "https://mcp.example/mcp";
