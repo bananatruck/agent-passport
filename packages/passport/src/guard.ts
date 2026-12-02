@@ -58,7 +58,7 @@ export interface GuardOptions {
   pins: PinFile | null | (() => Promise<PinFile | null>);
   /** The runtime's HOCON parser (runtime/index.js exports parseHocon). Enables the parser-differential check. */
   parseHocon?: (text: string) => unknown;
-  /** Options passed to inspectPeer (limits, confirmDestination). `fetch` defaults to the fetch captured at install time. */
+  /** Options passed to inspectPeer (limits, confirmDestination). `fetch` defaults to the page's own fetch, beneath any guard's override. */
   inspect?: Omit<InspectOptions, "pins">;
   /** Called with every report, before the decision. Use it to show the passport card. */
   onReport?: (report: PassportReport, context: GuardContext) => void;
@@ -143,6 +143,17 @@ function pageBase(): string | undefined {
   return typeof location !== "undefined" ? location.href : undefined;
 }
 
+// fetch is page-global, so the checked-bytes scope of a compile is page-global too. These two
+// pieces of state are shared by every guard on the page:
+// - pageCompiles: guarded compiles run one at a time page-wide, so two guards (for example an
+//   uninstalled guard whose compile is still running and a guard installed after it) never
+//   answer the same partner URL with different bytes.
+// - fetchBeneath: each guard's fetch override, mapped to the fetch it wrapped. Inspection uses
+//   the page's own fetch beneath every guard, so it reads the partner's live files and never an
+//   earlier guard's checked bytes or seal.
+let pageCompiles: Promise<void> = Promise.resolve();
+const fetchBeneath = new WeakMap<typeof fetch, typeof fetch>();
+
 /**
  * Attach Agent Passport to an nsdeploy Engine. Call it once, right after boot().
  *
@@ -154,6 +165,9 @@ function pageBase(): string | undefined {
 export function installPassportGuard(engine: NsdeployEngine, options: GuardOptions): GuardHandle {
   const originalFetch: typeof fetch = globalThis.fetch;
   const realFetch: typeof fetch = originalFetch.bind(globalThis);
+  let pageFetch: typeof fetch = originalFetch;
+  while (fetchBeneath.has(pageFetch)) pageFetch = fetchBeneath.get(pageFetch)!;
+  const inspectionFetch: typeof fetch = pageFetch.bind(globalThis);
   const originalResolveRemote = engine.resolveRemote;
   const originalResolveMcp = engine.resolveMcp;
   const originalResolveLink = engine.resolveLink;
@@ -186,12 +200,22 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   const served = new Map<string, ServedFile>();
   // Partner origins currently being compiled: any request to them that is not a served file is refused.
   const sealedOrigins = new Map<string, number>();
-  // Guarded compiles run one at a time: two overlapping resolutions could otherwise replace or
-  // delete each other's served files. Inspections still run in parallel.
-  let compileQueue: Promise<void> = Promise.resolve();
-  // Guarded compiles that are reading checked bytes right now. Uninstall cancels resolutions
-  // that have not started compiling, but one already compiling keeps its verified fetch scope
-  // until its _compile ends, so the runtime never reads the partner's live files instead.
+  // Guarded compiles run one at a time page-wide (pageCompiles): two overlapping resolutions
+  // could otherwise replace or delete each other's served files. Inspections run in parallel.
+  //
+  // Uninstall and a compile that is still running follow one rule:
+  // - When uninstall returns, the engine's methods are restored and no further partner load
+  //   starts through this guard: loads waiting for approval, for an earlier load or for the
+  //   compile queue are refused.
+  // - A compile that had already started keeps its scope until its _compile ends: its checked
+  //   files are answered with the checked bytes and any other request to that partner's origin
+  //   is refused, whoever makes it, because the runtime's requests cannot be told apart from
+  //   the page's. Requests to every other origin go to the network unchanged.
+  // - When that compile ends, the page's fetch is restored if it is still this guard's
+  //   override. If another guard was installed meanwhile, it wraps this override, which from
+  //   then on passes every request through unchanged.
+  // - A guard installed before that compile ends inspects through the page's own fetch, and its
+  //   compiles wait for that compile to end, so the two never serve overlapping URLs.
   let compiling = 0;
   // Settles on uninstall, so resolutions queued behind another partner's work stop waiting.
   let markUninstalled!: () => void;
@@ -394,6 +418,7 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     }
     return realFetch(input as RequestInfo, init);
   }) as typeof fetch;
+  fetchBeneath.set(guardedFetch, originalFetch);
   globalThis.fetch = guardedFetch;
 
   const remember = (report: PassportReport) => {
@@ -442,7 +467,7 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
 
     const context: GuardContext = { ref, networkUrl: target.href };
     const report = await inspectPeer(target.href, {
-      fetch: realFetch,
+      fetch: inspectionFetch,
       ...options.inspect,
       pins: await loadPins(),
     });
@@ -534,9 +559,9 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     }
 
     async function compileChecked(): Promise<unknown> {
-      const previous = compileQueue;
+      const previous = pageCompiles;
       let releaseQueue!: () => void;
-      compileQueue = new Promise<void>((resolve) => (releaseQueue = resolve));
+      pageCompiles = new Promise<void>((resolve) => (releaseQueue = resolve));
       await Promise.race([previous, uninstalled]);
       try {
         // Approval and the queue can both outlast the guard. Once it is uninstalled, nothing
