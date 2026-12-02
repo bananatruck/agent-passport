@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFile, writeFile, rename, rm } from "node:fs/promises";
+import { open, readFile, writeFile, rename, rm, stat } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
@@ -22,12 +22,63 @@ function describe(report, fallback) {
   return lines.join("\n") + "\n";
 }
 
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/** Who holds a pin-file lock, and whether that holder is gone. */
+async function lockHolder(lock) {
+  let text;
+  try { text = await readFile(lock, "utf8"); }
+  catch (error) { if (error?.code === "ENOENT") return { text: null, stale: false, gone: true }; throw error; }
+  const pid = /^[1-9]\d*\n?$/.test(text) ? Number(text) : null;
+  if (pid === null) {
+    // A holder writes its process id right after creating the lock; an unreadable lock that
+    // stays that way was left by a process that stopped in between.
+    try { return { text, pid, stale: Date.now() - (await stat(lock)).mtimeMs > 10_000 }; }
+    catch (error) { if (error?.code === "ENOENT") return { text: null, stale: false, gone: true }; throw error; }
+  }
+  try { process.kill(pid, 0); return { text, pid, stale: false }; }
+  catch (error) { return { text, pid, stale: error?.code === "ESRCH" }; }
+}
+
+/**
+ * Run `work` while holding an exclusive lock on `file`, so concurrent pin commands cannot
+ * read the same pins and each replace the file with only their own change. The lock is a
+ * sibling file created with O_EXCL that holds the owner's process id; a lock whose process
+ * no longer runs is taken over.
+ */
+async function withFileLock(file, timeoutMs, work) {
+  const lock = `${file}.lock`;
+  const deadline = Date.now() + timeoutMs;
+  for (let delay = 10; ; delay = Math.min(delay * 2, 200)) {
+    let handle;
+    try { handle = await open(lock, "wx", 0o600); }
+    catch (error) { if (error?.code !== "EEXIST") throw error; }
+    if (handle) {
+      try { await handle.writeFile(`${process.pid}\n`); await handle.close(); }
+      catch (error) { await handle.close().catch(() => {}); await rm(lock, { force: true }); throw error; }
+      break;
+    }
+    const holder = await lockHolder(lock);
+    if (holder.gone) continue;
+    if (holder.stale) {
+      // Remove only the stale lock that was read, not one a live command created since.
+      const again = await lockHolder(lock);
+      if (again.text === holder.text) await rm(lock, { force: true });
+      continue;
+    }
+    if (Date.now() >= deadline) throw new Error(`${file} is locked by another pin command (process ${holder.pid ?? "unknown"}). If none is running, remove ${lock}.`);
+    await sleep(delay);
+  }
+  try { return await work(); }
+  finally { await rm(lock, { force: true }); }
+}
+
 /**
  * Exercise command behaviour with the real core and local files.
  * @param {string[]} argv
- * @param {{ api?: typeof import("../src/index.js"), stdout?: (text: string) => void, stderr?: (text: string) => void }} [options]
+ * @param {{ api?: typeof import("../src/index.js"), stdout?: (text: string) => void, stderr?: (text: string) => void, lockTimeoutMs?: number }} [options]
  */
-export async function runCli(argv, { api, stdout = text => process.stdout.write(text), stderr = text => process.stderr.write(text) } = {}) {
+export async function runCli(argv, { api, stdout = text => process.stdout.write(text), stderr = text => process.stderr.write(text), lockTimeoutMs = 30_000 } = {}) {
   const [command, ...args] = argv;
   if (!command || command === "--help" || command === "-h") {
     stdout("Usage: agent-passport <inspect|pin|check>\nUse <command> --help for options.\nExamples:\n  agent-passport inspect https://peer.example/transit\n  agent-passport check --file passports.json\n");
@@ -65,29 +116,34 @@ export async function runCli(argv, { api, stdout = text => process.stdout.write(
       stdout(flags.has("--json") ? JSON.stringify(report, null, 2) + "\n" : describe(report, positional[0]));
       return report.verdict === "refused" || report.verdict === "changed" ? 1 : 0;
     }
-    let pins;
-    try { pins = core.parsePinFile(await readFile(file, "utf8")); }
-    catch (error) {
-      if (command === "pin" && error?.code === "ENOENT") pins = { version: 1, pins: [] };
-      else throw error;
-    }
     if (command === "pin") {
       const report = await core.inspectPeer(positional[0]);
       if (report.verdict === "refused") throw new Error(`Refusing to pin ${positional[0]}: ${report.checks.filter(c => c.status === "fail").map(c => `${c.code}: ${c.detail}`).join("; ")}`);
       const pin = core.createPin(report, { label: flags.get("--label"), reviewedBy: flags.get("--reviewed-by"), note: flags.get("--note") });
-      const previous = core.findPin(pins, pin.network);
-      pins.pins = pins.pins.filter(p => p !== previous);
-      pins.pins.push(pin);
-      const temporary = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
-      try {
-        await writeFile(temporary, core.serializePinFile(pins), { encoding: "utf8", flag: "wx", mode: 0o600 });
-        await rename(temporary, file);
-      } finally {
-        await rm(temporary, { force: true });
-      }
+      // Read, merge and replace under one lock, after the inspection, so the merge starts from
+      // the file as it is now and no concurrent pin command's change is lost.
+      await withFileLock(file, lockTimeoutMs, async () => {
+        let pins;
+        try { pins = core.parsePinFile(await readFile(file, "utf8")); }
+        catch (error) {
+          if (error?.code === "ENOENT") pins = { version: 1, pins: [] };
+          else throw error;
+        }
+        const previous = core.findPin(pins, pin.network);
+        pins.pins = pins.pins.filter(p => p !== previous);
+        pins.pins.push(pin);
+        const temporary = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
+        try {
+          await writeFile(temporary, core.serializePinFile(pins), { encoding: "utf8", flag: "wx", mode: 0o600 });
+          await rename(temporary, file);
+        } finally {
+          await rm(temporary, { force: true });
+        }
+      });
       stdout(`Pinned ${pin.network} in ${file}\n`);
       return 0;
     }
+    const pins = core.parsePinFile(await readFile(file, "utf8"));
     const selected = networks.length
       ? networks.map((url) => {
           const pin = core.findPin(pins, url);

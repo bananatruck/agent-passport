@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as core from "../src/index.js";
@@ -85,6 +85,53 @@ describe("CLI commands with real core and filesystem", () => {
     expect(await cli.run(["check", "--file", file])).toBe(1);
     expect(cli.output()).toContain("verified");
     expect(cli.output()).toContain("refused");
+  });
+});
+
+describe("pin file updates", () => {
+  function overlapping() {
+    const table = { ...routes(), "https://second.example/agent-manifest.json": manifest(), "https://second.example/transit.json": definition() };
+    let started = 0;
+    let both!: () => void;
+    const together = new Promise<void>(r => { both = r; });
+    const api: typeof core = {
+      ...core,
+      inspectPeer: async (url, options = {}) => {
+        const report = await core.inspectPeer(url, { ...options, fetch: fakeFetch(table) });
+        // Hold each inspection until both commands have read their inputs.
+        if (++started === 2) both();
+        await together;
+        return report;
+      },
+    };
+    return (args: string[], quiet: { error: string } = { error: "" }) => runCli(args, { api, stdout: () => {}, stderr: (text: string) => { quiet.error += text; } });
+  }
+
+  it("keeps both pins when two pin commands update one file at the same time", async () => {
+    const file = join(directory, "pins.json");
+    const run = overlapping();
+    const results = await Promise.all([run(["pin", peer, "--file", file]), run(["pin", "https://second.example/transit", "--file", file])]);
+    expect(results).toEqual([0, 0]);
+    const pins = core.parsePinFile(await readFile(file, "utf8"));
+    expect(pins.pins.map(p => p.network).sort()).toEqual(["https://peer.example/agents/transit", "https://second.example/transit"]);
+    expect(await readdir(directory)).toEqual(["pins.json"]);
+  });
+
+  it("takes over a lock left by a process that no longer runs, and waits for a live one", async () => {
+    const file = join(directory, "pins.json");
+    const cli = commands();
+    // A process id that cannot belong to a running process.
+    await writeFile(`${file}.lock`, "2147483647\n");
+    expect(await cli.run(["pin", peer, "--file", file])).toBe(0);
+    expect(await readdir(directory)).toEqual(["pins.json"]);
+    await writeFile(`${file}.lock`, `${process.pid}\n`);
+    const before = await readFile(file, "utf8");
+    let error = "";
+    const api: typeof core = { ...core, inspectPeer: (url, options = {}) => core.inspectPeer(url, { ...options, fetch: fakeFetch(routes()) }) };
+    expect(await runCli(["pin", peer, "--file", file, "--label", "Later"], { api, stdout: () => {}, stderr: (text: string) => { error += text; }, lockTimeoutMs: 300 })).toBe(1);
+    expect(error).toContain("locked");
+    expect(await readFile(file, "utf8")).toBe(before);
+    expect(await readFile(`${file}.lock`, "utf8")).toBe(`${process.pid}\n`);
   });
 });
 

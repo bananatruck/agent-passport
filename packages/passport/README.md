@@ -108,5 +108,7 @@ agent-passport pin <url> --file passports.json [--label <text>] [--reviewed-by <
 agent-passport check --file passports.json [--network <url> ...] [--json]
 ```
 
+`pin` inspects first, then reads, merges and replaces the pin file while holding `<file>.lock`, so pin commands run at the same time keep each other's pins.
+A lock whose process no longer runs is taken over; a command that cannot get the lock within 30 seconds fails and leaves the file unchanged.
 `check` exits 0 only when every checked partner is verified, so it can fail a CI job when a partner changes; `--network` (repeatable) checks only the named pins, for example the ones a scheduled job must keep verified.
 From this repository, run it as `node packages/passport/bin/agent-passport.mjs` after `pnpm --filter agent-passport build`.
