@@ -174,11 +174,17 @@ function listen(server, port, label) {
 
 export async function startAll() {
   const servers = [];
-  servers.push(await listen(staticServer(join(root, "apps/site/dist"), { cors: true, rewrites: REWRITES, spa: true }), SITE_PORT, "Tidewater Trip Desk"));
-  for (const p of PARTNERS) {
-    servers.push(await listen(staticServer(join(root, "peers", p.id), { cors: true }), p.port, `Partner ${p.id}`));
+  try {
+    servers.push(await listen(staticServer(join(root, "apps/site/dist"), { cors: true, rewrites: REWRITES, spa: true }), SITE_PORT, "Tidewater Trip Desk"));
+    for (const p of PARTNERS) {
+      servers.push(await listen(staticServer(join(root, "peers", p.id), { cors: true }), p.port, `Partner ${p.id}`));
+    }
+    servers.push(await listen(hazardServer(), HAZARD_PORT, "Hazard fixtures"));
+  } catch (error) {
+    // Release the ports already taken, so a caller that catches this can retry.
+    await Promise.all(servers.map((s) => new Promise((resolve) => s.close(() => resolve()))));
+    throw error;
   }
-  servers.push(await listen(hazardServer(), HAZARD_PORT, "Hazard fixtures"));
   return servers;
 }
 

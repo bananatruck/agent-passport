@@ -28,8 +28,15 @@ function merge(a: JsonObject, b: JsonObject, spend: (chars: number) => void): Js
   return out;
 }
 
-/** Default budget, in characters, for the definition after substitutions: 16 times the download limit. */
+/**
+ * Default budget for the definition after substitutions, counted in characters of its JSON
+ * serialization (the form inspection hashes, where a control character takes six): 16 times
+ * the download limit.
+ */
 export const EXPANSION_BUDGET = 16 * 1048576;
+
+/** Characters a string takes inside canonical JSON, without its quotes. */
+const serialized = (text: string) => JSON.stringify(text).length - 2;
 
 export function effectiveConfig(raw: JsonObject, published: JsonValue = {}, budget = EXPANSION_BUDGET): JsonObject {
   // A small definition can reuse a long replacement many times; stop before materialising it.
@@ -60,10 +67,10 @@ export function effectiveConfig(raw: JsonObject, published: JsonValue = {}, budg
       const replacement = ownJsonValue(strings, key);
       if (replacement === undefined) return match;
       const text = String(replacement);
-      spend(text.length);
+      spend(serialized(text));
       return text;
     });
-    spend(v.length);
+    spend(serialized(v));
     return out;
   };
   const effective = walk(config);
@@ -130,7 +137,7 @@ function contactOrigin(url: string, peerOrigin: string): string {
   return parsed.origin;
 }
 
-export function classifyTool(ref: JsonValue, config: JsonObject, peerOrigin: string, names = new Set((Array.isArray(config.tools) ? config.tools.filter(isObject) : []).map(a => a.name))): ToolRef {
+export function classifyTool(ref: JsonValue, config: JsonObject, peerOrigin: string, names = new Set((Array.isArray(config.tools) ? config.tools.filter(isObject) : []).map(a => a.name)), slots: JsonObject = spread(config.link_slots)): ToolRef {
   if (typeof ref !== "string") {
     if (!isObject(ref) || typeof ref.url !== "string" || !/^https?:\/\//.test(ref.url) || (ref.tools !== undefined && (!Array.isArray(ref.tools) || !ref.tools.every(t => typeof t === "string")))) {
       throw new PassportError("DEFINITION_SHAPE", "An MCP descriptor needs an HTTP(S) url and an optional string tools array.");
@@ -140,7 +147,7 @@ export function classifyTool(ref: JsonValue, config: JsonObject, peerOrigin: str
   if (isMcpRef(ref)) return { ref, kind: "mcp", origin: contactOrigin(ref, peerOrigin) };
   if ((ref.startsWith("http://") || ref.startsWith("https://") || ref.startsWith("/")) && !names.has(ref)) return { ref, kind: "remote", origin: remoteOrigin(ref) };
   if (names.has(ref)) return { ref, kind: "agent" };
-  if (Object.hasOwn(spread(config.link_slots), ref)) {
+  if (Object.hasOwn(slots, ref)) {
     const target = object(config.links)[ref];
     return { ref, kind: "link", ...(typeof target === "string" && target ? { origin: contactOrigin(target, peerOrigin) } : {}) };
   }
@@ -155,6 +162,8 @@ export async function summarizeNetwork(config: JsonObject, manifest: JsonObject,
   const agents = config.tools;
   const names = new Set<string>();
   const localNames = new Set(agents.map(a => a.name));
+  // Index the link slots once; looking them up per reference would rebuild them each time.
+  const linkSlots = spread(config.link_slots);
   const origins = new Set<string>();
   const coded = object(manifest.coded_tools);
   if (coded.bundle !== undefined && (typeof coded.bundle !== "string" || !coded.bundle)) throw new PassportError("MANIFEST_SHAPE", "coded_tools.bundle must be a non-empty string.");
@@ -202,6 +211,8 @@ export async function summarizeNetwork(config: JsonObject, manifest: JsonObject,
       if (args.method !== undefined && typeof args.method !== "string") throw new PassportError("DEFINITION_SHAPE", `REST toolbox agent ${name} has a non-string method; the runtime would fail when calling it.`);
       // runner.js: (args.method || "GET").toUpperCase(); browsers refuse to send CONNECT, TRACE and TRACK.
       const method = (typeof args.method === "string" && args.method ? args.method : "GET").toUpperCase();
+      // fetch() rejects a method that is not an RFC 9110 token.
+      if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(method)) throw new PassportError("DEFINITION_SHAPE", `REST toolbox agent ${name} uses method ${JSON.stringify(method)}, which is not an HTTP method token; the runtime would fail on every call.`);
       if (["CONNECT", "TRACE", "TRACK"].includes(method)) throw new PassportError("DEFINITION_SHAPE", `REST toolbox agent ${name} uses ${method}, which a browser refuses to send; the runtime would fail on every call.`);
       if (target) restUrl = target.href;
       if (!target) fail("DEFINITION_SHAPE", `definition.rest.${name}`, `REST toolbox agent ${name} has no valid http(s) args.url.`);
@@ -214,7 +225,7 @@ export async function summarizeNetwork(config: JsonObject, manifest: JsonObject,
         }
       }
     }
-    const tools = (Array.isArray(agent.tools) ? agent.tools : []).map(ref => classifyTool(ref, config, context.origin, localNames));
+    const tools = (Array.isArray(agent.tools) ? agent.tools : []).map(ref => classifyTool(ref, config, context.origin, localNames, linkSlots));
     // runner.js names each tool with safeName(); two references with the same safe name overwrite each other.
     const toolNames = new Map<string, string>();
     if (config.cruse) toolNames.set("render_cruse", "the runtime's render_cruse tool");

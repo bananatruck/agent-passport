@@ -97,6 +97,16 @@ Without the callback, tool calls are refused, because the reference runtime's pr
 The demo uses a scrollable confirmation dialog.
 
 Action receipts remain in the chat that started the action, even when a new chat starts before completion.
+One partner network loads at a time, through its action discovery, so a newer approved version never shares the action catalog discovered for an older one.
+Replacing a version drops the older version's actions and the proposals that bound them.
+Until every turn that was running at the replacement has ended (turns are read from the runtime's trace, so this includes turns that began before the guard was installed), the older version's action references stay unusable, so a proposal made for it cannot bind the newer version's action of the same name.
+The runtime gives no way to tell which turn a validation belongs to, so during that window the references are unusable for every turn, including new ones; this fails closed.
+The runtime's action discovery has no deadline and cannot be cancelled from outside, so while it waits for the visitor, later loads of that network are refused after `loadWaitMs`.
+A load that would wait longer than `loadWaitMs` (default 120 seconds) behind an earlier load of the same network is refused.
+`uninstall()` refuses partner loads that are still waiting for approval or for an earlier load; a load that is already compiling keeps its checked bytes, and its seal on that partner's origin, until it ends, and then the page's fetch is restored.
+Guarded compiles run one at a time page-wide, and inspection always reads through the page's own fetch, so a guard installed before such a compile ends neither sees its checked bytes nor overlaps with it.
+A later installation on the same engine inspects a partner an earlier installation loaded again, under its own pins and approval, and reuses the session only when the checked content is the same; it keeps that partner's endpoint bounds and root-relative base.
+It also waits for partner loads an earlier installation left in action discovery, and quarantines replaced action references for turns that began under the earlier installation.
 The guard retains the latest 1,000 trace events and keeps active spans separately.
 Trace exports include `truncated` and `omittedEvents` when history has been dropped.
 
@@ -108,5 +118,9 @@ agent-passport pin <url> --file passports.json [--label <text>] [--reviewed-by <
 agent-passport check --file passports.json [--network <url> ...] [--json]
 ```
 
+Every option also takes the `--name=value` form, which is the way to pass a value that starts with dashes; `--help` is recognised only in option position.
+`pin` inspects first, then reads, merges and replaces the pin file while holding `<file>.lock`, so pin commands run at the same time keep each other's pins.
+A command that cannot get the lock within 30 seconds fails and leaves the file unchanged.
+A lock left by a process that no longer runs is reported, not taken over; remove it by hand once no pin command is running.
 `check` exits 0 only when every checked partner is verified, so it can fail a CI job when a partner changes; `--network` (repeatable) checks only the named pins, for example the ones a scheduled job must keep verified.
 From this repository, run it as `node packages/passport/bin/agent-passport.mjs` after `pnpm --filter agent-passport build`.

@@ -44,11 +44,12 @@ export const BorderBeam = ({
   }
 
   return (
-    // These mask classes come from https://magicui.design/r/border-beam.json.
-    // Their visual effect still needs a browser check; upstream provenance does not prove visibility.
+    // Show the beam only on the border ring: one opaque mask clipped to the padding box, one to
+    // the border box, combined with exclude, leaves exactly the border visible. (Upstream combines
+    // a transparent layer with intersect, which hides the whole beam.)
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 rounded-[inherit] border-(length:--border-beam-width) border-transparent mask-[linear-gradient(transparent,transparent),linear-gradient(#000,#000)] mask-intersect [mask-clip:padding-box,border-box]"
+      className="pointer-events-none absolute inset-0 rounded-[inherit] border-(length:--border-beam-width) border-transparent mask-[linear-gradient(#000,#000),linear-gradient(#000,#000)] mask-exclude [mask-clip:padding-box,border-box]"
       style={
         {
           "--border-beam-width": `${borderWidth}px`,

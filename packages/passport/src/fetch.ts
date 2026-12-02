@@ -1,5 +1,5 @@
 import { sha256Hex } from "./canonical.js";
-import { PassportError } from "./errors.js";
+import { PassportError, ResponseBodyError } from "./errors.js";
 import type { Artifact, Check, Limits } from "./types.js";
 
 export interface FetchContext {
@@ -24,9 +24,12 @@ export async function fetchArtifact(url: string, kind: Artifact["kind"], ctx: Fe
       method: "GET", credentials: "omit", redirect: "manual", referrerPolicy: "no-referrer",
       cache: "no-store", mode: "cors", signal: controller.signal,
     });
+    // Own the body from the start, so every refusal below (status, redirect, type, size) cancels
+    // it through cancel(), even when the supplied fetch ignores the abort signal.
+    reader = response.body?.getReader();
     // A fetch that ignores the signal can still resolve after the timeout; drop that response untouched.
     if (controller.signal.aborted) {
-      void response.body?.cancel().catch(() => {});
+      void reader?.cancel().catch(() => {});
       throw new PassportError("TIMEOUT", `${kind} exceeded ${ctx.limits.timeoutMs} ms at ${url}.`);
     }
     const requestedOrigin = new URL(url).origin;
@@ -43,13 +46,12 @@ export async function fetchArtifact(url: string, kind: Artifact["kind"], ctx: Fe
     }
     const contentType = response.headers.get("content-type") ?? "";
     if (response.status === 404 && kind === "links") {
-      void response.body?.cancel().catch(() => {});
+      void reader?.cancel().catch(() => {});
       return { kind, url, origin: requestedOrigin, bytes: 0, sha256: await sha256Hex(new Uint8Array()), text: "", status: 404, contentType };
     }
     // The runtime reads links.json whenever response.ok (any 2xx); the manifest and definition must be exactly 200.
     const accepted = kind === "links" ? response.status >= 200 && response.status < 300 : response.status === 200;
     if (!accepted) throw new PassportError("HTTP_STATUS", `${kind} returned HTTP ${response.status} at ${url}.`);
-    reader = response.body?.getReader();
     const media = contentType.split(";", 1)[0]?.trim().toLowerCase();
     if (media && !/^(?:application\/json|[^/\s]+\/[^/\s]+\+json|text\/json|text\/plain)$/.test(media)) {
       throw new PassportError("CONTENT_TYPE", `${kind} has unsupported Content-Type ${contentType}.`);
@@ -62,7 +64,12 @@ export async function fetchArtifact(url: string, kind: Artifact["kind"], ctx: Fe
     let size = 0;
     if (reader) {
       while (true) {
-        const chunk = await reader.read();
+        let chunk: ReadableStreamReadResult<Uint8Array>;
+        try { chunk = await reader.read(); }
+        catch (error) {
+          if (error instanceof PassportError) throw error;
+          throw new ResponseBodyError(`${kind} answered HTTP ${response.status} at ${url}, but its body failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
         if (chunk.done) break;
         size += chunk.value.byteLength;
         if (size > limit) throw new PassportError("TOO_LARGE", `${kind} body exceeds ${limit} bytes.`);

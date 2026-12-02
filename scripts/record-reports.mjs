@@ -3,8 +3,11 @@
 // apps/site/src/recorded-reports.json. The page shows them where it needs a passport
 // before the visitor has run anything (the hero), labelled as recorded checks.
 //
-//   node scripts/record-reports.mjs            # partners served locally by scripts/serve.mjs
-//   node scripts/record-reports.mjs --pages    # partners on raw.githubusercontent.com (after deploy)
+//   node scripts/record-reports.mjs            # dry run against local copies of the partners; writes nothing
+//   node scripts/record-reports.mjs --pages    # partners on raw.githubusercontent.com (after deploy); writes the file
+//
+// Only --pages writes the file: a report keeps the address it inspected as the partner's
+// identity, and the page must show each partner's public address, not a loopback port.
 //
 // Requires a built library (pnpm --filter agent-passport build).
 import { readFile, writeFile } from "node:fs/promises";
@@ -56,5 +59,9 @@ try {
 } finally {
   for (const s of servers) s.close();
 }
-await writeFile(join(root, "apps/site/src/recorded-reports.json"), `${JSON.stringify(out, null, 2)}\n`);
-console.log("Wrote apps/site/src/recorded-reports.json");
+if (pages) {
+  await writeFile(join(root, "apps/site/src/recorded-reports.json"), `${JSON.stringify(out, null, 2)}\n`);
+  console.log("Wrote apps/site/src/recorded-reports.json");
+} else {
+  console.log("Local dry run: apps/site/src/recorded-reports.json was not changed. Use --pages to record the public partners.");
+}

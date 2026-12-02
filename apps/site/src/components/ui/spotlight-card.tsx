@@ -147,8 +147,9 @@ export const SpotlightCard = ({
     const edge = edgeRef.current;
     if (!root || !light || !noise || !edge) return undefined;
 
-    const reduce =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    // Follow the reduced-motion preference while mounted, not only its value at mount.
+    const motionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    let reduce = motionQuery?.matches ?? false;
     const state = {
       x: 0,
       y: 0,
@@ -318,12 +319,15 @@ export const SpotlightCard = ({
       wake();
     };
     const onFocusIn = (event: FocusEvent) => {
-      if (
-        !(event.target instanceof Element) ||
-        !event.target.matches(":focus-visible")
-      )
-        return;
-      focus = event.target;
+      // Keyboard focus holds the spotlight; pointer focus releases it to follow the pointer.
+      focus =
+        event.target instanceof Element && event.target.matches(":focus-visible")
+          ? event.target
+          : null;
+      wake();
+    };
+    const onMotionChange = (event: MediaQueryListEvent) => {
+      reduce = event.matches;
       wake();
     };
     const onFocusOut = (event: FocusEvent) => {
@@ -351,6 +355,7 @@ export const SpotlightCard = ({
     root.addEventListener("pointerdown", onDown);
     root.addEventListener("focusin", onFocusIn);
     root.addEventListener("focusout", onFocusOut);
+    motionQuery?.addEventListener?.("change", onMotionChange);
     wake();
 
     return () => {
@@ -365,6 +370,7 @@ export const SpotlightCard = ({
       root.removeEventListener("pointerdown", onDown);
       root.removeEventListener("focusin", onFocusIn);
       root.removeEventListener("focusout", onFocusOut);
+      motionQuery?.removeEventListener?.("change", onMotionChange);
       wakeRef.current = null;
     };
   }, []);

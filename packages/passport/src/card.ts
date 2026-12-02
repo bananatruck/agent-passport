@@ -318,20 +318,26 @@ export class AgentPassportCard extends HTMLElement {
 
     if (this.#decide && (report.verdict === "unreviewed" || report.verdict === "changed")) {
       if (this.#decision) {
-        content.append(el("p", "decided", this.#decision === "load" ? "You chose to load these agents." : "You chose not to load these agents."));
+        const decided = el("p", "decided", this.#decision === "load" ? "You chose to load these agents." : "You chose not to load these agents.");
+        decided.tabIndex = -1;
+        content.append(decided);
       } else {
         const actions = el("div", "actions");
         const load = el("button", "load", "Load these agents");
         const decline = el("button", "decline", "Don't load");
         load.type = "button";
         decline.type = "button";
-        const choose = (decision: "load" | "decline") => {
+        const choose = (decision: "load" | "decline", button: HTMLElement) => {
           this.#decision = decision;
           this.dispatchEvent(new CustomEvent("passport-decision", { detail: { decision }, bubbles: true, composed: true }));
+          // Rendering removes the activated button; keep keyboard focus on the result instead,
+          // unless the host moved focus elsewhere while handling the event.
+          const hadFocus = this.#root.activeElement === button;
           this.#render(false);
+          if (hadFocus && this.isConnected && this.#decision === decision) this.#root.querySelector<HTMLElement>(".decided")?.focus();
         };
-        load.addEventListener("click", () => choose("load"));
-        decline.addEventListener("click", () => choose("decline"));
+        load.addEventListener("click", () => choose("load", load));
+        decline.addEventListener("click", () => choose("decline", decline));
         actions.append(load, decline);
         content.append(actions);
       }
@@ -347,9 +353,15 @@ export class AgentPassportCard extends HTMLElement {
   }
 }
 
+/**
+ * Register the card under `tagName`. A constructor can back only one tag name, and importing
+ * this module registers AgentPassportCard as "agent-passport-card", so any other name gets its
+ * own subclass of AgentPassportCard.
+ */
 export function defineAgentPassportCard(tagName = "agent-passport-card"): void {
   if (typeof customElements === "undefined") return;
-  if (!customElements.get(tagName)) customElements.define(tagName, AgentPassportCard);
+  if (customElements.get(tagName)) return;
+  customElements.define(tagName, tagName === "agent-passport-card" ? AgentPassportCard : class extends AgentPassportCard {});
 }
 
 defineAgentPassportCard();

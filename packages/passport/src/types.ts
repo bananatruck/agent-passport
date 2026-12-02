@@ -74,7 +74,11 @@ export interface Check {
   evidence?: string;
 }
 
-/** One fetched file, after all checks on it passed. */
+/**
+ * One fetched file as received. Fetch-level checks (status, redirects, type, size, UTF-8) passed,
+ * but the file can still fail later validation such as JSON parsing: read the report's verdict
+ * and checks for that.
+ */
 export interface Artifact {
   kind: "manifest" | "definition" | "links";
   url: string;
