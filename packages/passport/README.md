@@ -105,6 +105,7 @@ The runtime's action discovery has no deadline and cannot be cancelled from outs
 A load that would wait longer than `loadWaitMs` (default 120 seconds) behind an earlier load of the same network is refused.
 `uninstall()` refuses partner loads that are still waiting for approval or for an earlier load; a load that is already compiling keeps its checked bytes, and its seal on that partner's origin, until it ends, and then the page's fetch is restored.
 Guarded compiles run one at a time page-wide, and inspection always reads through the page's own fetch, so a guard installed before such a compile ends neither sees its checked bytes nor overlaps with it.
+A later installation on the same engine also waits for partner loads an earlier installation left in action discovery, and quarantines replaced action references for turns that began under the earlier installation.
 The guard retains the latest 1,000 trace events and keeps active spans separately.
 Trace exports include `truncated` and `omittedEvents` when history has been dropped.
 

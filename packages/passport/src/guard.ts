@@ -154,6 +154,17 @@ function pageBase(): string | undefined {
 let pageCompiles: Promise<void> = Promise.resolve();
 const fetchBeneath = new WeakMap<typeof fetch, typeof fetch>();
 
+// State that belongs to an engine rather than to one installation of the guard on it, so an
+// installation sees the work an earlier, uninstalled one left running: its turns (and the
+// quarantines that must cover them) and its partner loads still in action discovery.
+interface EngineState {
+  turnCount: number;
+  runningTurns: Set<number>;
+  quarantines: Set<{ refs: Set<unknown>; turns: Set<number> }>;
+  networkLoads: Map<string, Promise<void>>;
+}
+const engineStates = new WeakMap<object, EngineState>();
+
 /**
  * Attach Agent Passport to an nsdeploy Engine. Call it once, right after boot().
  *
@@ -224,14 +235,19 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   // through its action discovery. The runtime keys a network's action catalog by origin and
   // name only, so a newer version compiled while an older one is still discovering would
   // otherwise share the older catalog. Unrelated partners never wait for each other here.
-  const networkLoads = new Map<string, Promise<void>>();
+  let shared = engineStates.get(engine);
+  if (!shared) {
+    shared = { turnCount: 0, runningTurns: new Set(), quarantines: new Set(), networkLoads: new Map() };
+    engineStates.set(engine, shared);
+  }
+  const state = shared;
+  const networkLoads = state.networkLoads;
   // Action references keep one name across versions of a partner, and a running turn holds
   // the references it was given. When a version is replaced, its references stay unusable
   // until every turn that was running then has ended, so a proposal made for the old version
   // cannot bind the new version's action of the same name.
-  let turnCount = 0;
-  const runningTurns = new Set<number>();
-  const quarantines = new Set<{ refs: Set<unknown>; turns: Set<number> }>();
+  const runningTurns = state.runningTurns;
+  const quarantines = state.quarantines;
   const quarantined = (): Set<unknown> => {
     const refs = new Set<unknown>();
     for (const q of quarantines) for (const ref of q.refs) refs.add(ref);
@@ -696,7 +712,7 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
 
   const originalRunTurn = engine.runTurn;
   const guardedRunTurn = async function (this: unknown, ...args: unknown[]): Promise<unknown> {
-    const id = ++turnCount;
+    const id = ++state.turnCount;
     runningTurns.add(id);
     try {
       return await originalRunTurn!.apply(this, args);

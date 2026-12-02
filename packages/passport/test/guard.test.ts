@@ -1155,6 +1155,62 @@ describe("installPassportGuard", () => {
     expect(fresh.presentation?.components).toHaveLength(1);
   });
 
+  it("keeps a turn that began under an earlier installation from binding a replacement made by a later one", async () => {
+    const v1 = peerFiles("Answer ferry times.");
+    serveJson(PEER, { ...v1, "/agent-manifest.json": { ...v1["/agent-manifest.json"], actions: { version: 1, bridge: "/bridge-v1.html" } } });
+    const engine = await bootEngine();
+    (engine.actions as typeof engine.actions & { remoteLoads?: Map<string, Promise<void>> }).remoteLoads = new Map([[`${PEER}::harbor_ferry`, Promise.resolve()]]);
+    const scope = { base: PEER, network: "harbor_ferry" };
+    const definition = { name: "book", description: "Book a ferry", inputSchema: { type: "object", properties: {} }, availability: "bridge" };
+    const book = engine.actions.register(scope, definition, async () => ({ version: 1 }));
+    let finishTurn!: () => void;
+    const turnGate = new Promise<void>(r => { finishTurn = r; });
+    let late: { turnId: string; text: string; presentation: { components: unknown[] } | null } | null = null;
+    engine.runTurn = async function (this: typeof engine) {
+      await turnGate;
+      late = { turnId: "late", text: "", presentation: { components: [{ kind: "action", id: "book", action: book, arguments: {} }] } };
+      this.actions.validatePresentation(late, new Set([book]));
+      this.rememberActionPresentation(late);
+      return late;
+    } as unknown as typeof engine.runTurn;
+    const first = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true });
+    await engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    const turn = engine.runTurn("hello");
+    first.uninstall();
+    guard = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true });
+    serveJson(PEER, peerFiles("Answer ferry times and fares."));
+    engine.registry.cache?.delete(`${PEER}::harbor_ferry`);
+    // Like a reload of the same network under the new installation: the old session stays registered until replaced.
+    engine.registry.set(PEER, "harbor_ferry", { stale: true });
+    await engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    expect(engine.actions.register(scope, definition, async () => ({ version: 2 }))).toBe(book);
+    finishTurn();
+    await turn;
+    expect(late!.presentation).toBeNull();
+    expect(engine.actionPresentations.has("late")).toBe(false);
+  });
+
+  it("makes a later installation wait for an earlier installation's unfinished discovery of the same network", async () => {
+    const v1 = peerFiles("Answer ferry times.");
+    serveJson(PEER, { ...v1, "/agent-manifest.json": { ...v1["/agent-manifest.json"], actions: { version: 1, bridge: "/bridge-v1.html" } } });
+    const engine = await bootEngine();
+    let discovered!: () => void;
+    (engine.actions as typeof engine.actions & { remoteLoads?: Map<string, Promise<void>> }).remoteLoads = new Map([[`${PEER}::harbor_ferry`, new Promise<void>(r => { discovered = r; })]]);
+    let reported!: () => void;
+    const firstReport = new Promise<void>(r => { reported = r; });
+    const first = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true, onReport: () => reported() });
+    const older = engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    await firstReport;
+    await new Promise(r => setTimeout(r, 20));
+    first.uninstall();
+    serveJson(PEER, peerFiles("Answer ferry times and fares."));
+    guard = installPassportGuard(engine, { pins: null, parseHocon, loadWaitMs: 50, approveUnreviewed: async () => true });
+    await expect(engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest)).rejects.toThrow(/still running/);
+    discovered();
+    const session = await older;
+    expect(engine.registry.get(PEER, "harbor_ferry")).toBe(session);
+  });
+
   it("settles a resolution queued behind the same partner's action discovery when the guard is uninstalled", async () => {
     const v1 = peerFiles("Answer ferry times.");
     serveJson(PEER, { ...v1, "/agent-manifest.json": { ...v1["/agent-manifest.json"], actions: { version: 1, bridge: "/bridge-v1.html" } } });
