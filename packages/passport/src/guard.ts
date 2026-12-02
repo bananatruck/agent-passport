@@ -186,6 +186,8 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   const topAllowedPeers = new Set(engine.runtimeAllowedPeers);
   const manifestBases = new Map<unknown, string>();
   const wrappedMcpClients = new Map<object, () => void>();
+  // The MCP client whose request is being sent right now, when known (set synchronously).
+  let sendingClient: unknown = undefined;
   let installed = true;
   const trace = engine.trace;
   const originalTraceExport = trace?.export;
@@ -297,9 +299,11 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     // sends its own configured headers and its own session ID, so match on both.
     const credentialsOf = (headers: Headers) => JSON.stringify([...headers].filter(([key]) => !MCP_PROTOCOL_HEADERS.has(key)));
     const cached = engine._mcpClients?.get(cacheKey) as { headers?: HeadersInit; sessionId?: string | null } | undefined;
-    let client: unknown;
+    // A client this guard wrapped names itself while it sends; match on headers only otherwise.
+    const sender = sendingClient;
+    let client: unknown = sender;
     try {
-      if (cached) {
+      if (sender === undefined && cached) {
         // What that client would send, built as the runtime builds it: a plain object of its
         // configured headers with the negotiated session ID assigned under "Mcp-Session-Id".
         // Header names are case-insensitive, so a configured "mcp-session-id" is a separate
@@ -688,9 +692,19 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
         return Reflect.apply(callTool, client, [tool, payload, span]);
       };
       client.callTool = guardedCallTool;
+      // Mark which client is sending: the runtime's _rpc calls fetch before its first await, so
+      // boundedMcpFetch reads the sender synchronously and evicts exactly that client.
+      const rpc = "_rpc" in client && typeof client._rpc === "function" ? client._rpc as (...args: unknown[]) => unknown : null;
+      const guardedRpc = function (this: unknown, ...args: unknown[]): unknown {
+        const outer = sendingClient;
+        sendingClient = client;
+        try { return rpc!.apply(this, args); } finally { sendingClient = outer; }
+      };
+      if (rpc) (client as { _rpc?: unknown })._rpc = guardedRpc;
       // Restore even evicted clients that a caller still holds, but preserve later wrappers.
       wrappedMcpClients.set(client, () => {
         if (client.callTool === guardedCallTool) client.callTool = callTool;
+        if (rpc && (client as { _rpc?: unknown })._rpc === guardedRpc) (client as { _rpc?: unknown })._rpc = rpc;
       });
     }
     return client;

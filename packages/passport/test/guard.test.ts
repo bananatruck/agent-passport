@@ -612,6 +612,39 @@ describe("installPassportGuard", () => {
     expect(methods).toEqual(["initialize", "notifications/initialized", "tools/list"]);
   });
 
+  it("does not evict a replacement whose credentials match an older client that fails", async () => {
+    const engine = await bootEngine();
+    const endpoint = "https://mcp.example/mcp";
+    engine.top.manifest.allowed_peers.push(endpoint);
+    let releaseInit!: () => void;
+    const initHeld = new Promise<void>(r => { releaseInit = r; });
+    let initializations = 0;
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) !== endpoint) return inner(input, init);
+      const rpc = JSON.parse(String(init?.body));
+      if (rpc.method === "initialize" && ++initializations === 1) { await initHeld; return Response.json({ jsonrpc: "2.0", id: rpc.id, result: {} }); }
+      // Only the first client's notification is refused.
+      if (rpc.method === "notifications/initialized") return new Response(null, { status: initializations === 1 || refuseNext ? 503 : 202 });
+      return Response.json({ jsonrpc: "2.0", id: rpc.id, result: rpc.method === "tools/list" ? { tools: [] } : {} });
+    };
+    let refuseNext = false;
+    guard = installPassportGuard(engine, { pins: null });
+    const same = { http_headers: { [endpoint]: { Authorization: "same" } } };
+    const other = { http_headers: { [endpoint]: { Authorization: "other" } } };
+    const first = await engine.resolveMcp(endpoint, null, same, engine.top.manifest);
+    const listing = first.listTools();
+    listing.catch(() => {});
+    // The cache cycles through other credentials and back to the first ones.
+    await engine.resolveMcp(endpoint, null, other, engine.top.manifest);
+    const replacement = await engine.resolveMcp(endpoint, null, same, engine.top.manifest);
+    expect(replacement).not.toBe(first);
+    refuseNext = true;
+    releaseInit();
+    await expect(listing).rejects.toThrow(/notifications\/initialized/);
+    expect(await engine.resolveMcp(endpoint, null, same, engine.top.manifest)).toBe(replacement);
+  });
+
   it("evicts only the MCP client that sent a failed initialization step, not its replacement", async () => {
     const engine = await bootEngine();
     const endpoint = "https://mcp.example/mcp";
