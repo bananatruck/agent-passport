@@ -561,7 +561,10 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     async function compileChecked(): Promise<unknown> {
       const previous = pageCompiles;
       let releaseQueue!: () => void;
-      pageCompiles = new Promise<void>((resolve) => (releaseQueue = resolve));
+      const own = new Promise<void>((resolve) => (releaseQueue = resolve));
+      // The next compile waits for this slot and for every earlier one: a slot released early
+      // (its guard was uninstalled while it waited) must not let a later compile overtake.
+      pageCompiles = Promise.all([previous, own]).then(() => undefined);
       await Promise.race([previous, uninstalled]);
       try {
         // Approval and the queue can both outlast the guard. Once it is uninstalled, nothing

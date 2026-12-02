@@ -1304,6 +1304,46 @@ describe("installPassportGuard", () => {
     expect(log).toEqual([`${PEER}/other.json`]);
   });
 
+  it("keeps the page-wide compile order when a guard waiting for its turn is uninstalled", async () => {
+    serveJson(PEER, peerFiles("Answer ferry times."));
+    serveJson(OTHER, peerFiles("Answer ferry times."));
+    const engine = await bootEngine();
+    engine.top.manifest.allowed_peers.push(OTHER);
+    let finishFirst!: () => void;
+    const firstHeld = new Promise<void>(r => { finishFirst = r; });
+    let entered!: () => void;
+    const firstEntered = new Promise<void>(r => { entered = r; });
+    const compiling: string[] = [];
+    const compile = engine._compile;
+    engine._compile = async function (this: typeof engine, ...args: Parameters<typeof compile>) {
+      const base = String(args[0]);
+      compiling.push(`start ${base}`);
+      if (base === PEER) { entered(); await firstHeld; }
+      const result = await compile.apply(this, args);
+      compiling.push(`end ${base}`);
+      return result;
+    };
+    const a = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true });
+    const first = engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    await firstEntered;
+    a.uninstall();
+    const b = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true });
+    const waiting = engine.resolveRemote(`${OTHER}/harbor_ferry`, [], null, engine.top.manifest);
+    waiting.catch(() => {});
+    await new Promise(r => setTimeout(r, 30));
+    b.uninstall();
+    await expect(waiting).rejects.toBeInstanceOf(PassportBlockedError);
+    guard = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true });
+    const third = engine.resolveRemote(`${OTHER}/harbor_ferry`, [], null, engine.top.manifest);
+    await new Promise(r => setTimeout(r, 30));
+    // The third guard's compile has not started while the first is still compiling.
+    expect(compiling).toEqual([`start ${PEER}`]);
+    finishFirst();
+    await first;
+    await third;
+    expect(compiling).toEqual([`start ${PEER}`, `end ${PEER}`, `start ${OTHER}`, `end ${OTHER}`]);
+  });
+
   it("uninstall preserves a later replacement of a guarded MCP method", async () => {
     const engine = await bootEngine();
     guard = installPassportGuard(engine, { pins: null });
