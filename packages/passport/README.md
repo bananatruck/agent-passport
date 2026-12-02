@@ -100,6 +100,8 @@ Action receipts remain in the chat that started the action, even when a new chat
 One partner network loads at a time, through its action discovery, so a newer approved version never shares the action catalog discovered for an older one.
 Replacing a version drops the older version's actions and the proposals that bound them.
 Until every turn that was running at the replacement has ended, the older version's action references stay unusable, so a proposal made for it cannot bind the newer version's action of the same name.
+The runtime gives no way to tell which turn a validation belongs to, so during that window the references are unusable for every turn, including new ones; this fails closed.
+The runtime's action discovery has no deadline and cannot be cancelled from outside, so while it waits for the visitor, later loads of that network are refused after `loadWaitMs`.
 A load that would wait longer than `loadWaitMs` (default 120 seconds) behind an earlier load of the same network is refused.
 `uninstall()` refuses partner loads that are still waiting for approval or for an earlier load; a load that is already compiling keeps its checked bytes until it ends.
 The guard retains the latest 1,000 trace events and keeps active spans separately.
