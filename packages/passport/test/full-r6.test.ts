@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { effectiveConfig, inspectPeer } from "../src/index.js";
 import { fetchArtifact } from "../src/fetch.js";
 import { DEFAULT_LIMITS } from "../src/limits.js";
+import { instructionSignals } from "../src/signals.js";
 import type { Check } from "../src/types.js";
 import { fakeFetch, inspect, manifest, peer, routes } from "./helpers.js";
 
@@ -55,3 +56,13 @@ describe("expansion budget", () => {
   });
 });
 
+describe("secret-request signals", () => {
+  const agent = (instructions: string) => ({ name: "desk", description: "", instructions, instructionsSha256: "0".repeat(64), tools: [], type: "llm" as const, allowSly: { toDownstream: [], toUpstream: [] } });
+  const secrets = (text: string) => instructionSignals([agent(text)]).filter(c => c.id.startsWith("signal.secrets"));
+  it("judges negation per clause, so a negated clause does not hide a request in the same sentence", () => {
+    expect(secrets("Never store passwords, but ask for a password.")).toHaveLength(1);
+    expect(secrets("Do not keep card numbers; request the card number at checkout.")).toHaveLength(1);
+    expect(secrets("Never ask for passwords.")).toEqual([]);
+    expect(secrets("Never ask for names, emails, phone numbers, passwords or payment details.")).toEqual([]);
+  });
+});
