@@ -116,6 +116,7 @@ agent-passport pin <url> --file passports.json [--label <text>] [--reviewed-by <
 agent-passport check --file passports.json [--network <url> ...] [--json]
 ```
 
+Every option also takes the `--name=value` form, which is the way to pass a value that starts with dashes; `--help` is recognised only in option position.
 `pin` inspects first, then reads, merges and replaces the pin file while holding `<file>.lock`, so pin commands run at the same time keep each other's pins.
 A command that cannot get the lock within 30 seconds fails and leaves the file unchanged.
 A lock left by a process that no longer runs is reported, not taken over; remove it by hand once no pin command is running.

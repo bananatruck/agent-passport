@@ -163,3 +163,19 @@ describe("check --network", () => {
     expect(cli.error()).toContain("not pinned");
   });
 });
+
+describe("option parsing", () => {
+  it("treats --help as help only in option position and accepts --option=value for text that starts with dashes", async () => {
+    const cli = commands();
+    const file = join(directory, "pins.json");
+    expect(await cli.run(["pin", peer, "--file", file, "--note", "--help"])).toBe(1);
+    expect(cli.error()).toContain("Missing value for --note");
+    expect(await cli.run(["pin", peer, "--file", file, "--note=--include all agents", "--label=Ferry"])).toBe(0);
+    expect(core.parsePinFile(await readFile(file, "utf8")).pins[0]).toMatchObject({ note: "--include all agents", label: "Ferry" });
+    expect(await cli.run(["pin", peer, "--file", file, "--help"])).toBe(0);
+    expect(cli.output()).toContain("Usage: agent-passport pin");
+    expect(await cli.run(["pin", peer, "--file", file, "--note="])).toBe(0);
+    expect(await cli.run(["inspect", peer, "--json=yes"])).toBe(1);
+    expect(cli.error()).toContain("--json takes no value");
+  });
+});

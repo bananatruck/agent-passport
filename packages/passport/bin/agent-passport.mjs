@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const usage = {
   inspect: "inspect <url> [--json]\nInspect a peer without loading it. Exit 1 for refused or changed peers.\nExamples:\n  agent-passport inspect https://peer.example/agents/transit\n  agent-passport inspect http://127.0.0.1:8080/transit --json",
-  pin: "pin <url> --file <path> [--label <text>] [--reviewed-by <text>] [--note <text>]\nCreate or replace a reviewed pin. Refused peers cannot be pinned.\nExamples:\n  agent-passport pin https://peer.example/agents/transit --file passports.json --label Transit\n  agent-passport pin https://peer.example/agents/transit --file passports.json --reviewed-by Publisher --note Reviewed",
+  pin: "pin <url> --file <path> [--label <text>] [--reviewed-by <text>] [--note <text>]\nCreate or replace a reviewed pin. Refused peers cannot be pinned.\nWrite a value that starts with dashes as --note=<text>.\nExamples:\n  agent-passport pin https://peer.example/agents/transit --file passports.json --label Transit\n  agent-passport pin https://peer.example/agents/transit --file passports.json --reviewed-by Publisher --note Reviewed",
   check: "check --file <path> [--network <url> ...] [--json]\nInspect every pinned peer, or only the pinned peers named with --network (repeatable). Exit 0 only when every checked peer is verified.\nExamples:\n  agent-passport check --file passports.json\n  agent-passport check --file passports.json --network https://peer.example/agents/transit --json",
 };
 
@@ -84,27 +84,33 @@ export async function runCli(argv, { api, stdout = text => process.stdout.write(
     return 0;
   }
   if (!Object.hasOwn(usage, command)) { stderr(`Unknown command ${command}. Use agent-passport --help.\n`); return 1; }
-  if (args.includes("--help") || args.includes("-h")) { stdout(`Usage: agent-passport ${usage[command]}\n`); return 0; }
   try {
     const flags = new Map();
     const positional = [];
     const networks = [];
     const allowed = command === "pin" ? ["--file", "--label", "--reviewed-by", "--note"] : command === "check" ? ["--file", "--json", "--network"] : ["--json"];
+    // Options and their values: "--name value", or "--name=value" for a value that itself starts
+    // with dashes. A separate word that starts with "--" is an option, never a value, so help is
+    // recognised only in option position.
     for (let i = 0; i < args.length; i++) {
-      const arg = args[i];
-      if (!arg.startsWith("-")) { positional.push(arg); continue; }
+      const word = args[i];
+      if (!word.startsWith("-")) { positional.push(word); continue; }
+      if (word === "--help" || word === "-h") { stdout(`Usage: agent-passport ${usage[command]}\n`); return 0; }
+      const equals = word.startsWith("--") ? word.indexOf("=") : -1;
+      const arg = equals > 0 ? word.slice(0, equals) : word;
+      const inline = equals > 0 ? word.slice(equals + 1) : undefined;
       if (!allowed.includes(arg)) throw new Error(`Unknown option ${arg}.`);
-      if (arg === "--network") {
-        const value = args[++i];
-        if (value === undefined || value.startsWith("--")) throw new Error("Missing value for --network.");
-        networks.push(value);
+      if (arg === "--json") {
+        if (inline !== undefined) throw new Error("--json takes no value.");
+        if (flags.has(arg)) throw new Error(`Repeated option ${arg}.`);
+        flags.set(arg, true);
         continue;
       }
-      if (flags.has(arg)) throw new Error(`Repeated option ${arg}.`);
-      if (arg === "--json") { flags.set(arg, true); continue; }
-      const value = args[++i];
-      if (value === undefined || value.startsWith("--")) throw new Error(`Missing value for ${arg}.`);
-      flags.set(arg, value);
+      if (arg !== "--network" && flags.has(arg)) throw new Error(`Repeated option ${arg}.`);
+      const value = inline ?? args[++i];
+      if (value === undefined || (inline === undefined && value.startsWith("--"))) throw new Error(`Missing value for ${arg}.`);
+      if (arg === "--network") networks.push(value);
+      else flags.set(arg, value);
     }
     if (positional.length !== (command === "check" ? 0 : 1)) throw new Error(command === "check" ? "check takes no URL argument." : "Supply exactly one peer URL.");
     const file = flags.get("--file");
