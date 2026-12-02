@@ -277,7 +277,8 @@ describe("installPassportGuard", () => {
       },
     };
     guard = installPassportGuard(fakeEngine as unknown as Parameters<typeof installPassportGuard>[0], { pins: null, approveUnreviewed: async () => true });
-    void fakeEngine.resolveRemote(`${PEER}/harbor_ferry`, [], null, null);
+    // This load never finishes; uninstall after the test refuses it if it is still waiting.
+    fakeEngine.resolveRemote(`${PEER}/harbor_ferry`, [], null, null).catch(() => {});
     const second = await Promise.race([
       fakeEngine.resolveRemote(`${OTHER}/harbor_ferry`, [], null, null),
       new Promise((r) => setTimeout(() => r("stalled"), 2000)),
