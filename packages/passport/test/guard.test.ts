@@ -1223,6 +1223,42 @@ describe("installPassportGuard", () => {
     expect(engine.actionPresentations.has("late")).toBe(false);
   });
 
+  it("covers a turn that began before any guard was installed, known from the runtime's trace", async () => {
+    const v1 = peerFiles("Answer ferry times.");
+    serveJson(PEER, { ...v1, "/agent-manifest.json": { ...v1["/agent-manifest.json"], actions: { version: 1, bridge: "/bridge-v1.html" } } });
+    const engine = await bootEngine();
+    (engine.actions as typeof engine.actions & { remoteLoads?: Map<string, Promise<void>> }).remoteLoads = new Map([[`${PEER}::harbor_ferry`, Promise.resolve()]]);
+    const scope = { base: PEER, network: "harbor_ferry" };
+    const definition = { name: "book", description: "Book a ferry", inputSchema: { type: "object", properties: {} }, availability: "bridge" };
+    const book = engine.actions.register(scope, definition, async () => ({ version: 1 }));
+    let finishTurn!: () => void;
+    const turnGate = new Promise<void>(r => { finishTurn = r; });
+    let late: { turnId: string; text: string; presentation: { components: unknown[] } | null } | null = null;
+    // Like the runtime's runTurn: the turn is a "run" span in the trace while it runs.
+    const turn = (async () => {
+      const span = engine.trace.start("run", {});
+      await turnGate;
+      late = { turnId: span, text: "", presentation: { components: [{ kind: "action", id: "book", action: book, arguments: {} }] } };
+      engine.actions.validatePresentation(late, new Set([book]));
+      engine.rememberActionPresentation(late);
+      engine.trace.end(span);
+    })();
+    // The guard is installed while that turn is already running.
+    guard = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true });
+    // A session loaded before the guard is replaced by a newer version of the partner.
+    engine.registry.set(PEER, "harbor_ferry", { stale: true });
+    serveJson(PEER, peerFiles("Answer ferry times and fares."));
+    await engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    expect(engine.actions.register(scope, definition, async () => ({ version: 2 }))).toBe(book);
+    finishTurn();
+    await turn;
+    expect(late!.presentation).toBeNull();
+    // Once that turn has ended, a fresh proposal may use the newer version's action.
+    const fresh = { turnId: "fresh", text: "", presentation: { components: [{ kind: "action", id: "book", action: book, arguments: {} }] } };
+    engine.actions.validatePresentation(fresh, new Set([book]));
+    expect(fresh.presentation?.components).toHaveLength(1);
+  });
+
   it("makes a later installation wait for an earlier installation's unfinished discovery of the same network", async () => {
     const v1 = peerFiles("Answer ferry times.");
     serveJson(PEER, { ...v1, "/agent-manifest.json": { ...v1["/agent-manifest.json"], actions: { version: 1, bridge: "/bridge-v1.html" } } });

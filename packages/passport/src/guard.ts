@@ -40,7 +40,7 @@ export interface NsdeployEngine {
   _compile?(...args: unknown[]): Promise<unknown>;
   runtimeAllowedPeers?: Set<string>;
   resolveLink?(reference: string, network: unknown, base: string, parentSpan: unknown): Promise<unknown>;
-  trace?: EventTarget & { events: unknown[]; spans: Map<string, { status?: unknown }>; export(): { events: unknown[] } };
+  trace?: EventTarget & { events: unknown[]; spans: Map<string, { status?: unknown; kind?: unknown }>; export(): { events: unknown[] } };
   history?: unknown[];
   submitActions?(input: { turnId: string; componentId: string; values?: Record<string, unknown> }): Promise<unknown>;
   _assertAllowedPeer(target: string, sourceManifest: unknown): void;
@@ -160,7 +160,7 @@ const fetchBeneath = new WeakMap<typeof fetch, typeof fetch>();
 interface EngineState {
   turnCount: number;
   runningTurns: Set<number>;
-  quarantines: Set<{ refs: Set<unknown>; turns: Set<number> }>;
+  quarantines: Set<{ refs: Set<unknown>; turns: Set<number>; spans: Set<string> }>;
   networkLoads: Map<string, Promise<void>>;
 }
 const engineStates = new WeakMap<object, EngineState>();
@@ -250,9 +250,22 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   // cannot bind the new version's action of the same name.
   const runningTurns = state.runningTurns;
   const quarantines = state.quarantines;
+  // Turns are known two ways: the runTurn wrapper of any installation, and the runtime's trace,
+  // where each turn is a "run" span while it runs. The trace also shows turns that began
+  // before any guard was installed or between an uninstall and a reinstall.
+  const runningRunSpans = (): Set<string> => {
+    const spans = new Set<string>();
+    for (const [id, span] of engine.trace?.spans ?? []) if (span.kind === "run" && span.status === "running") spans.add(id);
+    return spans;
+  };
   const quarantined = (): Set<unknown> => {
     const refs = new Set<unknown>();
-    for (const q of quarantines) for (const ref of q.refs) refs.add(ref);
+    const running = runningRunSpans();
+    for (const q of quarantines) {
+      for (const span of q.spans) if (!running.has(span)) q.spans.delete(span);
+      if (!q.turns.size && !q.spans.size) { quarantines.delete(q); continue; }
+      for (const ref of q.refs) refs.add(ref);
+    }
     return refs;
   };
   const boundRefs = (presentation: unknown): unknown[] => {
@@ -614,7 +627,8 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
           for (const [turn, presentation] of engine.actionPresentations ?? []) {
             if (boundRefs(presentation).some((ref) => replaced.has(ref))) engine.actionPresentations!.delete(turn);
           }
-          if (replaced.size && runningTurns.size) quarantines.add({ refs: replaced, turns: new Set(runningTurns) });
+          const spans = runningRunSpans();
+          if (replaced.size && (runningTurns.size || spans.size)) quarantines.add({ refs: replaced, turns: new Set(runningTurns), spans });
         }
         // Page fetches may read checked bytes, but cannot consume them. Only completion of
         // this resolution's _compile releases them, before any action-discovery prompt.
@@ -732,10 +746,8 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
       return await originalRunTurn!.apply(this, args);
     } finally {
       runningTurns.delete(id);
-      for (const q of quarantines) {
-        q.turns.delete(id);
-        if (!q.turns.size) quarantines.delete(q);
-      }
+      for (const q of quarantines) q.turns.delete(id);
+      quarantined();
       if (!installed && !quarantines.size) restoreActionHooks();
     }
   };
@@ -745,6 +757,8 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   const originalValidate = actions?.validatePresentation;
   const guardedValidate = function (this: unknown, result: unknown, allowed: Set<unknown>): unknown {
     const refs = quarantined();
+    // After uninstall the hooks stay only while a quarantine lasts; leave once it has ended.
+    if (!installed && !quarantines.size) restoreActionHooks();
     return originalValidate!.call(this, result, refs.size ? new Set([...allowed].filter((ref) => !refs.has(ref))) : allowed);
   };
   if (actions && originalValidate) actions.validatePresentation = guardedValidate;
@@ -784,6 +798,7 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
       if (originalRunTurn && engine.runTurn === guardedRunTurn) engine.runTurn = originalRunTurn;
       // A turn that was running when a partner version was replaced keeps its quarantine
       // after uninstall; the action hooks are restored when the last such turn ends.
+      quarantined();
       if (!quarantines.size) restoreActionHooks();
       if (trace && originalTraceExport) { trace.removeEventListener("event", trimTrace); trace.export = originalTraceExport; }
       // A compile that is reading checked bytes restores fetch itself when it ends.
