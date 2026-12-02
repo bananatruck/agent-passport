@@ -677,6 +677,7 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
         q.turns.delete(id);
         if (!q.turns.size) quarantines.delete(q);
       }
+      if (!installed && !quarantines.size) restoreActionHooks();
     }
   };
   if (originalRunTurn) engine.runTurn = guardedRunTurn;
@@ -699,6 +700,13 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     return originalRemember!.call(this, result);
   };
   if (originalRemember) engine.rememberActionPresentation = guardedRemember;
+  const restoreActionHooks = () => {
+    if (originalRemember && engine.rememberActionPresentation === guardedRemember) engine.rememberActionPresentation = originalRemember;
+    if (actions && actions.validatePresentation === guardedValidate) {
+      if (hadOwnValidate) actions.validatePresentation = originalValidate;
+      else delete actions.validatePresentation;
+    }
+  };
 
   engine.resolveRemote = guardedResolveRemote;
   engine.resolveMcp = guardedResolveMcp;
@@ -715,11 +723,9 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
       if (originalResolveLink) engine.resolveLink = originalResolveLink;
       if (originalSubmitActions) engine.submitActions = originalSubmitActions;
       if (originalRunTurn && engine.runTurn === guardedRunTurn) engine.runTurn = originalRunTurn;
-      if (originalRemember && engine.rememberActionPresentation === guardedRemember) engine.rememberActionPresentation = originalRemember;
-      if (actions && actions.validatePresentation === guardedValidate) {
-        if (hadOwnValidate) actions.validatePresentation = originalValidate;
-        else delete actions.validatePresentation;
-      }
+      // A turn that was running when a partner version was replaced keeps its quarantine
+      // after uninstall; the action hooks are restored when the last such turn ends.
+      if (!quarantines.size) restoreActionHooks();
       if (trace && originalTraceExport) { trace.removeEventListener("event", trimTrace); trace.export = originalTraceExport; }
       // A compile that is reading checked bytes restores fetch itself when it ends.
       if (compiling === 0) restoreFetch();

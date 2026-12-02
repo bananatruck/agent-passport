@@ -1076,6 +1076,56 @@ describe("installPassportGuard", () => {
     expect(fresh.presentation?.components).toHaveLength(1);
   });
 
+  it("keeps that protection for a turn still running when the guard is uninstalled, then restores the action hooks", async () => {
+    const v1 = peerFiles("Answer ferry times.");
+    serveJson(PEER, { ...v1, "/agent-manifest.json": { ...v1["/agent-manifest.json"], actions: { version: 1, bridge: "/bridge-v1.html" } } });
+    const engine = await bootEngine();
+    let discovered!: () => void;
+    (engine.actions as typeof engine.actions & { remoteLoads?: Map<string, Promise<void>> }).remoteLoads = new Map([[`${PEER}::harbor_ferry`, new Promise<void>(r => { discovered = r; })]]);
+    const scope = { base: PEER, network: "harbor_ferry" };
+    const definition = { name: "book", description: "Book a ferry", inputSchema: { type: "object", properties: {} }, availability: "bridge" };
+    const book = engine.actions.register(scope, definition, async () => ({ version: 1 }));
+    const proposal = (turnId: string) => ({ turnId, text: "", presentation: { components: [{ kind: "action", id: "book", action: book, arguments: {} }] } });
+    // A turn that is running while the partner is replaced. It stands in for the runtime's own
+    // turn, which validates proposals against the actions it was given and keeps them at the end.
+    let finishTurn!: () => void;
+    const turnGate = new Promise<void>(r => { finishTurn = r; });
+    const early = proposal("turn");
+    let late = proposal("late");
+    engine.runTurn = async function (this: typeof engine) {
+      this.actions.validatePresentation(early, new Set([book]));
+      await turnGate;
+      late = proposal("late");
+      this.actions.validatePresentation(late, new Set([book]));
+      this.rememberActionPresentation(early);
+      return early;
+    } as unknown as typeof engine.runTurn;
+    let reported!: () => void;
+    const firstReport = new Promise<void>(r => { reported = r; });
+    const handle = installPassportGuard(engine, { pins: null, parseHocon, approveUnreviewed: async () => true, onReport: () => { serveJson(PEER, peerFiles("Answer ferry times and fares.")); reported(); } });
+    const turn = engine.runTurn("hello");
+    const older = engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    await firstReport;
+    const newer = engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    await new Promise(r => setTimeout(r, 20));
+    discovered();
+    await older;
+    await newer;
+    // The newer version's discovery registers an action under the same reference.
+    expect(engine.actions.register(scope, definition, async () => ({ version: 2 }))).toBe(book);
+    handle.uninstall();
+    finishTurn();
+    await turn;
+    expect(early.presentation).toBeNull();
+    expect(late.presentation).toBeNull();
+    expect(engine.actionPresentations.has("turn")).toBe(false);
+    expect(Object.hasOwn(engine.actions, "validatePresentation")).toBe(false);
+    // A turn that starts after the replacement may use the newer version's action.
+    const fresh = proposal("fresh");
+    engine.actions.validatePresentation(fresh, new Set([book]));
+    expect(fresh.presentation?.components).toHaveLength(1);
+  });
+
   it("settles a resolution queued behind the same partner's action discovery when the guard is uninstalled", async () => {
     const v1 = peerFiles("Answer ferry times.");
     serveJson(PEER, { ...v1, "/agent-manifest.json": { ...v1["/agent-manifest.json"], actions: { version: 1, bridge: "/bridge-v1.html" } } });
