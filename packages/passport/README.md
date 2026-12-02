@@ -103,7 +103,8 @@ Until every turn that was running at the replacement has ended, the older versio
 The runtime gives no way to tell which turn a validation belongs to, so during that window the references are unusable for every turn, including new ones; this fails closed.
 The runtime's action discovery has no deadline and cannot be cancelled from outside, so while it waits for the visitor, later loads of that network are refused after `loadWaitMs`.
 A load that would wait longer than `loadWaitMs` (default 120 seconds) behind an earlier load of the same network is refused.
-`uninstall()` refuses partner loads that are still waiting for approval or for an earlier load; a load that is already compiling keeps its checked bytes until it ends.
+`uninstall()` refuses partner loads that are still waiting for approval or for an earlier load; a load that is already compiling keeps its checked bytes, and its seal on that partner's origin, until it ends, and then the page's fetch is restored.
+Guarded compiles run one at a time page-wide, and inspection always reads through the page's own fetch, so a guard installed before such a compile ends neither sees its checked bytes nor overlaps with it.
 The guard retains the latest 1,000 trace events and keeps active spans separately.
 Trace exports include `truncated` and `omittedEvents` when history has been dropped.
 
