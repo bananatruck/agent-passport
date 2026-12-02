@@ -28,20 +28,19 @@ export const Tabs = ({
   tabClassName?: string;
   contentClassName?: string;
 }) => {
-  const [active, setActive] = useState<Tab>(propTabs[0]);
-  const [tabs, setTabs] = useState<Tab[]>(propTabs);
+  // Keep only the selected value, and derive the selected tab from the current tabs on every
+  // render, so a new tabs prop never leaves a stale panel or a tablist without a tab stop.
+  const [selectedValue, setSelectedValue] = useState<string | undefined>(propTabs[0]?.value);
   const prefersReducedMotion = useReducedMotion();
-
-  const moveSelectedTabToTop = (idx: number) => {
-    const newTabs = [...propTabs];
-    const selectedTab = newTabs.splice(idx, 1);
-    newTabs.unshift(selectedTab[0]);
-    setTabs(newTabs);
-    setActive(newTabs[0]);
-  };
-
   const [hovering, setHovering] = useState(false);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const active = propTabs.find((tab) => tab.value === selectedValue) ?? propTabs[0];
+  if (!active) return null;
+
+  const moveSelectedTabToTop = (idx: number) => {
+    const tab = propTabs[idx];
+    if (tab) setSelectedValue(tab.value);
+  };
 
   // WAI-ARIA tabs pattern: arrow keys, Home and End move between tabs and select them.
   const onTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
@@ -117,7 +116,7 @@ export const Tabs = ({
         })}
       </div>
       <FadeInDiv
-        tabs={tabs}
+        tabs={propTabs}
         active={active}
         key={active.value}
         hovering={hovering}
@@ -145,7 +144,19 @@ export const FadeInDiv = ({
     <div className={cn("relative w-full", className)}>
       {tabs.map((tab) => {
         const selected = tab.value === active.value;
-        if (!selected) return null;
+        // Every tab's aria-controls needs its panel; only the selected one holds content, so
+        // inactive terminals do not animate out of sight.
+        if (!selected) {
+          return (
+            <div
+              key={tab.value}
+              role="tabpanel"
+              id={`tabpanel-${tab.value}`}
+              aria-labelledby={`tab-${tab.value}`}
+              hidden
+            />
+          );
+        }
         return (
           <motion.div
             key={tab.value}
