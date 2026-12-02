@@ -607,6 +607,34 @@ describe("installPassportGuard", () => {
     expect(methods).toEqual(["initialize", "notifications/initialized", "tools/list"]);
   });
 
+  it("evicts only the MCP client that sent a failed initialization step, not its replacement", async () => {
+    const engine = await bootEngine();
+    const endpoint = "https://mcp.example/mcp";
+    engine.top.manifest.allowed_peers.push(endpoint);
+    let releaseInit!: () => void;
+    const initHeld = new Promise<void>(r => { releaseInit = r; });
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) !== endpoint) return inner(input, init);
+      const rpc = JSON.parse(String(init?.body));
+      const older = new Headers(init?.headers).get("authorization") === "older";
+      if (older && rpc.method === "initialize") { await initHeld; return Response.json({ jsonrpc: "2.0", id: rpc.id, result: {} }, { headers: { "Mcp-Session-Id": "older-session" } }); }
+      if (older) return new Response("Service Unavailable", { status: 503 });
+      return rpc.id === undefined ? new Response(null, { status: 202 }) : Response.json({ jsonrpc: "2.0", id: rpc.id, result: rpc.method === "tools/list" ? { tools: [] } : {} });
+    };
+    guard = installPassportGuard(engine, { pins: null });
+    const first = await engine.resolveMcp(endpoint, null, { http_headers: { [endpoint]: { Authorization: "older" } } }, engine.top.manifest);
+    const listing = first.listTools();
+    listing.catch(() => {});
+    // The credential changes while the older client is still initializing.
+    const second = await engine.resolveMcp(endpoint, null, { http_headers: { [endpoint]: { Authorization: "newer" } } }, engine.top.manifest);
+    expect(second).not.toBe(first);
+    releaseInit();
+    await expect(listing).rejects.toThrow(/notifications\/initialized/);
+    const third = await engine.resolveMcp(endpoint, null, { http_headers: { [endpoint]: { Authorization: "newer" } } }, engine.top.manifest);
+    expect(third).toBe(second);
+  });
+
   it("evicts the MCP client when initialize succeeds without a body", async () => {
     const engine = await bootEngine();
     const endpoint = "https://mcp.example/mcp";

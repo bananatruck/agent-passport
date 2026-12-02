@@ -220,16 +220,24 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   const MCP_PROTOCOL_HEADERS = new Set(["content-type", "accept", "mcp-protocol-version", "mcp-session-id"]);
 
   const boundedMcpFetch = async (input: RequestInfo | URL, init: RequestInit | undefined, url: string): Promise<Response> => {
+    // As in fetch itself, init.headers replace a Request's headers instead of adding to them.
+    const sent = new Headers(init?.headers !== undefined ? init.headers : input instanceof Request ? input.headers : undefined);
     const cacheKey = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const client = engine._mcpClients?.get(cacheKey);
+    // Evict only the client that sent this request. After a credential change the cache may
+    // already hold its replacement, which an older client's failure must not remove. A client
+    // sends its own configured headers and its own session ID, so match on both.
+    const credentialsOf = (headers: Headers) => JSON.stringify([...headers].filter(([key]) => !MCP_PROTOCOL_HEADERS.has(key)));
+    const cached = engine._mcpClients?.get(cacheKey) as { headers?: HeadersInit; sessionId?: string | null } | undefined;
+    let client: unknown;
+    try {
+      if (cached && credentialsOf(new Headers(cached.headers ?? {})) === credentialsOf(sent) && (cached.sessionId ?? null) === sent.get("mcp-session-id")) client = cached;
+    } catch { /* headers the runtime could not have sent either */ }
     const invalidate = () => {
-      if (engine._mcpClients?.get(cacheKey) === client) engine._mcpClients?.delete(cacheKey);
+      if (client && engine._mcpClients?.get(cacheKey) === client) engine._mcpClients?.delete(cacheKey);
     };
     // The runtime keeps the caller's header object and reads it on every request, so check
-    // the headers actually sent, not only those present at resolution. As in fetch itself,
-    // init.headers replace a Request's headers instead of adding to them.
+    // the headers actually sent, not only those present at resolution.
     if (new URL(url).protocol === "http:") {
-      const sent = new Headers(init?.headers !== undefined ? init.headers : input instanceof Request ? input.headers : undefined);
       for (const key of sent.keys()) {
         if (MCP_PROTOCOL_HEADERS.has(key)) continue;
         // The refused request may be initialize; the runtime would keep that rejection.
