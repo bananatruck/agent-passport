@@ -7,6 +7,7 @@
 
 import React, {
   Children,
+  isValidElement,
   createContext,
   useContext,
   useEffect,
@@ -74,6 +75,7 @@ export const AnimatedSpan = ({
   delay = 0,
   className,
   startOnView = false,
+  onAnimationComplete,
   ...props
 }: AnimatedSpanProps) => {
   const elementRef = useRef<HTMLDivElement | null>(null);
@@ -120,12 +122,14 @@ export const AnimatedSpan = ({
         delay: sequence || prefersReducedMotion ? 0 : delay / 1000,
       }}
       className={cn("grid font-mono text-xs leading-relaxed tracking-tight", className)}
-      onAnimationComplete={() => {
+      {...props}
+      // Compose with a caller's callback: replacing ours would stall the sequence after this line.
+      onAnimationComplete={(definition) => {
+        onAnimationComplete?.(definition);
         if (!sequence) return;
         if (itemIndex === null) return;
         sequence.completeItem(itemIndex);
       }}
-      {...props}
     >
       {children}
     </motion.div>
@@ -298,12 +302,17 @@ export const Terminal = ({
 
   const wrappedChildren = useMemo(() => {
     if (!sequence) return children;
-    const array = Children.toArray(children);
-    return array.map((child, index) => (
-      <ItemIndexContext.Provider key={index} value={index}>
-        {child as React.ReactNode}
-      </ItemIndexContext.Provider>
-    ));
+    // Only animated lines take a place in the sequence. Static children cannot report that they
+    // finished, so a slot for one would hold back every line after it.
+    let slot = 0;
+    return Children.toArray(children).map((child, index) => {
+      const sequenced = isValidElement(child) && (child.type === AnimatedSpan || child.type === TypingAnimation);
+      return (
+        <ItemIndexContext.Provider key={index} value={sequenced ? slot++ : null}>
+          {child as React.ReactNode}
+        </ItemIndexContext.Provider>
+      );
+    });
   }, [children, sequence]);
 
   const content = (
