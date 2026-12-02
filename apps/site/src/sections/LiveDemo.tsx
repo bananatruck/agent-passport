@@ -41,9 +41,10 @@ export default function LiveDemo() {
       setLiveReports((prev) => [{ key: `${report.checkedAt}-${++counter}`, report, decisionId }, ...prev]);
     };
     const onOutcome = (event: CustomEvent<OutcomeEventDetail>) => {
-      const { networkUrl, loaded } = event.detail;
+      const { report, loaded } = event.detail;
       setLiveReports((prev) => {
-        const index = prev.findIndex((e) => (e.report.networkUrl ?? e.report.input) === networkUrl && !e.outcome);
+        // Two loads of one network can report before either decides; match the report itself.
+        const index = prev.findIndex((e) => e.report === report && !e.outcome);
         if (index < 0) return prev;
         const next = [...prev];
         next[index] = { ...next[index]!, outcome: loaded ? "loaded" : "held" };
