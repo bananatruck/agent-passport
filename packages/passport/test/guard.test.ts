@@ -878,6 +878,36 @@ describe("installPassportGuard", () => {
     expect(await resolved.callTool("write", {})).toBe("sent");
   });
 
+  it("gives a newer approved version of a partner its own action catalog, not the one discovered for the older version", async () => {
+    const v1 = peerFiles("Answer ferry times.");
+    serveJson(PEER, { ...v1, "/agent-manifest.json": { ...v1["/agent-manifest.json"], actions: { version: 1, bridge: "/bridge-v1.html" } } });
+    const engine = await bootEngine();
+    // The older version's action discovery is still running (the bridge needs a browser, so it is stood in for here).
+    let discovered!: () => void;
+    (engine.actions as typeof engine.actions & { remoteLoads?: Map<string, Promise<void>> }).remoteLoads = new Map([[`${PEER}::harbor_ferry`, new Promise<void>(r => { discovered = r; })]]);
+    engine.actions.register({ base: PEER, network: "harbor_ferry" }, { name: "book", description: "Book a ferry", inputSchema: { type: "object", properties: {} }, availability: "bridge" }, async () => ({}));
+    let reported!: () => void;
+    const firstReport = new Promise<void>(r => { reported = r; });
+    guard = installPassportGuard(engine, {
+      pins: null, parseHocon, approveUnreviewed: async () => true,
+      onReport: () => {
+        // The partner publishes a version without actions right after the first check.
+        serveJson(PEER, peerFiles("Answer ferry times and fares."));
+        reported();
+      },
+    });
+    const older = engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    await firstReport;
+    const newer = engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    await new Promise(r => setTimeout(r, 20));
+    discovered();
+    await older;
+    const session = await newer;
+    expect(session.network.getAgentSpec("ferry_desk").instructions).toBe("Answer ferry times and fares.");
+    expect(engine.registry.get(PEER, "harbor_ferry")).toBe(session);
+    expect(engine.actions.catalog({ base: PEER, network: "harbor_ferry" })).toEqual([]);
+  });
+
   it("does not load a partner whose approval was still pending when the guard was uninstalled", async () => {
     serveJson(PEER, peerFiles("Answer ferry times."));
     const engine = await bootEngine();

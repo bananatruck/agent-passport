@@ -27,6 +27,8 @@ export interface NsdeployEngine {
   resolveRemote(ref: string, chain: string[], parentSpan: unknown, sourceManifest: unknown): Promise<unknown>;
   resolveMcp(ref: string | { url: string }, parentSpan: unknown, slyData: unknown, sourceManifest: unknown): Promise<unknown>;
   _mcpClients?: Map<string, unknown>;
+  /** The runtime's action registry: entries carry the base and network they were discovered for. */
+  actions?: { entries: Map<string, { base?: unknown; network?: unknown }>; remoteLoads?: Map<string, unknown> };
   _compile?(...args: unknown[]): Promise<unknown>;
   runtimeAllowedPeers?: Set<string>;
   resolveLink?(reference: string, network: unknown, base: string, parentSpan: unknown): Promise<unknown>;
@@ -177,6 +179,11 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   // that have not started compiling, but one already compiling keeps its verified fetch scope
   // until its _compile ends, so the runtime never reads the partner's live files instead.
   let compiling = 0;
+  // One partner network ("origin::name") is resolved by one guarded resolution at a time,
+  // through its action discovery. The runtime keys a network's action catalog by origin and
+  // name only, so a newer version compiled while an older one is still discovering would
+  // otherwise share the older catalog. Unrelated partners never wait for each other here.
+  const networkLoads = new Map<string, Promise<void>>();
   const restoreFetch = () => {
     if (globalThis.fetch === guardedFetch) globalThis.fetch = originalFetch;
   };
@@ -440,68 +447,89 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
       block("two of its checked files share one address.");
     }
     const peerOrigin = new URL(origin).origin;
-    const previous = compileQueue;
-    let releaseQueue!: () => void;
-    compileQueue = new Promise<void>((resolve) => (releaseQueue = resolve));
-    await previous;
+    const networkKey = `${origin}::${lastSeg}`;
+    const earlier = networkLoads.get(networkKey);
+    let networkDone!: () => void;
+    const settled = new Promise<void>((resolve) => (networkDone = resolve));
+    networkLoads.set(networkKey, settled);
     try {
-      // Approval and the queue can both outlast the guard. Once it is uninstalled, nothing
-      // would serve the checked bytes to a compile that starts now.
-      if (!installed) block("the guard was uninstalled before the checked files could be loaded.");
-      // Another resolution of the same partner may have compiled it while this one waited.
-      const compiled = engine.registry.get(origin, lastSeg);
-      if (compiled && sessionDigests.get(compiled) === report.digest?.combined) {
-        remember(report);
-        options.onDecision?.(report, true, context);
-        return compiled;
-      }
-      if (compiled) {
-        // The runtime checks its registry again. Remove a different or unverified session
-        // before asking it to compile the newly approved artifacts.
-        if (!engine.registry.cache) block("the cached session does not match the approved artifacts.");
-        engine.registry.cache!.delete(`${origin}::${lastSeg}`);
-      }
-      // Page fetches may read checked bytes, but cannot consume them. Only completion of
-      // this resolution's _compile releases them, before any action-discovery prompt.
-      // A runtime without that boundary keeps the seal until resolveRemote settles.
-      let released = false;
-      const release = () => {
-        if (released) return;
-        released = true;
-        for (const [url] of files) served.delete(url);
-        const left = (sealedOrigins.get(peerOrigin) ?? 1) - 1;
-        if (left <= 0) sealedOrigins.delete(peerOrigin);
-        else sealedOrigins.set(peerOrigin, left);
-        compiling -= 1;
-        if (!installed && compiling === 0) restoreFetch();
-        releaseQueue();
-      };
-      compiling += 1;
-      for (const [url, file] of files) served.set(url, file);
-      sealedOrigins.set(peerOrigin, (sealedOrigins.get(peerOrigin) ?? 0) + 1);
-      try {
-        const compile = engine._compile;
-        const receiver = new Proxy(engine, {
-          get(target, key, proxy) {
-            if (key === "_compile" && compile) return async (...args: unknown[]) => {
-              const result = await compile.apply(engine, args);
-              release();
-              return result;
-            };
-            return Reflect.get(target, key, proxy);
-          },
-        });
-        const session = await originalResolveRemote.call(receiver, target.href, chain, parentSpan, sourceManifest);
-        sessionDigests.set(session, report.digest!.combined);
-        if (session && typeof session === "object" && "manifest" in session) manifestBases.set(session.manifest, origin);
-        remember(report);
-        options.onDecision?.(report, true, context);
-        return session;
-      } finally {
-        release();
-      }
+      await earlier;
+      return await compileChecked();
     } finally {
-      releaseQueue();
+      networkDone();
+      if (networkLoads.get(networkKey) === settled) networkLoads.delete(networkKey);
+    }
+
+    async function compileChecked(): Promise<unknown> {
+      const previous = compileQueue;
+      let releaseQueue!: () => void;
+      compileQueue = new Promise<void>((resolve) => (releaseQueue = resolve));
+      await previous;
+      try {
+        // Approval and the queue can both outlast the guard. Once it is uninstalled, nothing
+        // would serve the checked bytes to a compile that starts now.
+        if (!installed) block("the guard was uninstalled before the checked files could be loaded.");
+        // Another resolution of the same partner may have compiled it while this one waited.
+        const compiled = engine.registry.get(origin, lastSeg);
+        if (compiled && sessionDigests.get(compiled) === report.digest?.combined) {
+          remember(report);
+          options.onDecision?.(report, true, context);
+          return compiled;
+        }
+        if (compiled) {
+          // The runtime checks its registry again. Remove a different or unverified session
+          // before asking it to compile the newly approved artifacts.
+          if (!engine.registry.cache) block("the cached session does not match the approved artifacts.");
+          engine.registry.cache!.delete(networkKey);
+          // The replaced version's action catalog goes with it, so the runtime discovers the
+          // actions the newly approved manifest declares instead of reusing the old bridge's.
+          engine.actions?.remoteLoads?.delete(networkKey);
+          for (const [ref, action] of engine.actions?.entries ?? []) {
+            if (action.base === origin && action.network === lastSeg) engine.actions!.entries.delete(ref);
+          }
+        }
+        // Page fetches may read checked bytes, but cannot consume them. Only completion of
+        // this resolution's _compile releases them, before any action-discovery prompt.
+        // A runtime without that boundary keeps the seal until resolveRemote settles.
+        let released = false;
+        const release = () => {
+          if (released) return;
+          released = true;
+          for (const [url] of files) served.delete(url);
+          const left = (sealedOrigins.get(peerOrigin) ?? 1) - 1;
+          if (left <= 0) sealedOrigins.delete(peerOrigin);
+          else sealedOrigins.set(peerOrigin, left);
+          compiling -= 1;
+          if (!installed && compiling === 0) restoreFetch();
+          releaseQueue();
+        };
+        compiling += 1;
+        for (const [url, file] of files) served.set(url, file);
+        sealedOrigins.set(peerOrigin, (sealedOrigins.get(peerOrigin) ?? 0) + 1);
+        try {
+          const compile = engine._compile;
+          const receiver = new Proxy(engine, {
+            get(target, key, proxy) {
+              if (key === "_compile" && compile) return async (...args: unknown[]) => {
+                const result = await compile.apply(engine, args);
+                release();
+                return result;
+              };
+              return Reflect.get(target, key, proxy);
+            },
+          });
+          const session = await originalResolveRemote.call(receiver, target.href, chain, parentSpan, sourceManifest);
+          sessionDigests.set(session, report.digest!.combined);
+          if (session && typeof session === "object" && "manifest" in session) manifestBases.set(session.manifest, origin);
+          remember(report);
+          options.onDecision?.(report, true, context);
+          return session;
+        } finally {
+          release();
+        }
+      } finally {
+        releaseQueue();
+      }
     }
   }
 
