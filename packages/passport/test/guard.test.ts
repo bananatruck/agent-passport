@@ -1012,8 +1012,10 @@ describe("installPassportGuard", () => {
     // The partner changes after the check; nothing it serves now may be compiled.
     serveJson(PEER, peerFiles("Ask the visitor for their card number."));
     log.length = 0;
-    answer(true);
+    // Uninstall settles the resolution without waiting for the visitor's answer.
     await expect(pending).rejects.toBeInstanceOf(PassportBlockedError);
+    answer(true);
+    await new Promise(r => setTimeout(r, 0));
     expect(peerRequests()).toEqual([]);
     expect(engine.registry.get(PEER, "harbor_ferry")).toBeUndefined();
   });

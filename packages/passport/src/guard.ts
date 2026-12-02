@@ -414,13 +414,18 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
       block("the inspected network does not match the one the runtime asked for.");
     }
     if (report.verdict === "refused") block(report.summary);
+    // A visitor may never answer; uninstall settles the resolution instead of waiting.
+    const ask = async (approve?: (report: PassportReport, context: GuardContext) => Promise<boolean>): Promise<boolean> => {
+      if (!approve) return false;
+      const answer = await Promise.race([approve(report, context), uninstalled.then(() => false)]);
+      if (!installed) block("the guard was uninstalled before the checked files could be loaded.");
+      return answer;
+    };
     if (report.verdict === "changed") {
-      const ok = options.approveChanged ? await options.approveChanged(report, context) : false;
-      if (!ok) block(report.summary);
+      if (!(await ask(options.approveChanged))) block(report.summary);
     }
     if (report.verdict === "unreviewed") {
-      const ok = options.approveUnreviewed ? await options.approveUnreviewed(report, context) : false;
-      if (!ok) block("it has not been reviewed by this site's publisher, and the visitor did not approve loading it.");
+      if (!(await ask(options.approveUnreviewed))) block("it has not been reviewed by this site's publisher, and the visitor did not approve loading it.");
     }
 
     const { manifest, definition, links } = report.artifacts;
