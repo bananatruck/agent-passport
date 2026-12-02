@@ -15,6 +15,10 @@ export function requestMcpApproval(preview: McpPreview): Promise<boolean> {
     const payload = document.createElement("pre");
     payload.style.cssText = "max-height: 55vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;";
     payload.textContent = JSON.stringify({ tool: preview.tool, arguments: preview.arguments }, null, 2);
+    // A tab stop with a name, so a keyboard user can scroll a payload taller than the box.
+    payload.tabIndex = 0;
+    payload.setAttribute("role", "region");
+    payload.setAttribute("aria-label", "Complete tool call payload");
     const decline = document.createElement("button");
     decline.textContent = "Decline";
     const send = document.createElement("button");
