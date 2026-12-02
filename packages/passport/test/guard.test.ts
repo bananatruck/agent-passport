@@ -584,6 +584,71 @@ describe("installPassportGuard", () => {
     expect(sent.filter(h => h.has("authorization"))).toEqual([]);
   });
 
+  it("evicts the MCP client whose initialize was refused for an HTTP credential, so removing the credential recovers", async () => {
+    const engine = await bootEngine();
+    const endpoint = `${PEER}/mcp`;
+    const methods: string[] = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) !== endpoint) return inner(input, init);
+      const rpc = JSON.parse(String(init?.body));
+      methods.push(rpc.method);
+      return rpc.id === undefined ? new Response(null, { status: 202 }) : Response.json({ jsonrpc: "2.0", id: rpc.id, result: rpc.method === "tools/list" ? { tools: [] } : {} });
+    };
+    guard = installPassportGuard(engine, { pins: null });
+    const headers: Record<string, string> = {};
+    const slyData = { http_headers: { [endpoint]: headers } };
+    const first = await engine.resolveMcp(endpoint, null, slyData, engine.top.manifest);
+    headers.Authorization = "test-only-placeholder";
+    await expect(first.listTools()).rejects.toThrow(/HTTPS/);
+    delete headers.Authorization;
+    const second = await engine.resolveMcp(endpoint, null, slyData, engine.top.manifest);
+    expect(await second.listTools()).toEqual([]);
+    expect(methods).toEqual(["initialize", "notifications/initialized", "tools/list"]);
+  });
+
+  it("evicts the MCP client when initialize succeeds without a body", async () => {
+    const engine = await bootEngine();
+    const endpoint = "https://mcp.example/mcp";
+    engine.top.manifest.allowed_peers.push(endpoint);
+    const methods: string[] = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) !== endpoint) return inner(input, init);
+      const rpc = JSON.parse(String(init?.body));
+      methods.push(rpc.method);
+      if (rpc.method === "initialize" && methods.length === 1) return new Response(null, { status: 204 });
+      return rpc.id === undefined ? new Response(null, { status: 202 }) : Response.json({ jsonrpc: "2.0", id: rpc.id, result: rpc.method === "tools/list" ? { tools: [] } : {} });
+    };
+    guard = installPassportGuard(engine, { pins: null });
+    const first = await engine.resolveMcp(endpoint, null, {}, engine.top.manifest);
+    await expect(first.listTools()).rejects.toThrow();
+    const second = await engine.resolveMcp(endpoint, null, {}, engine.top.manifest);
+    expect(await second.listTools()).toEqual([]);
+    expect(methods).toEqual(["initialize", "initialize", "notifications/initialized", "tools/list"]);
+  });
+
+  it("judges HTTP MCP credentials by the headers fetch will send: init headers replace a Request's", async () => {
+    const engine = await bootEngine();
+    const endpoint = `${PEER}/mcp`;
+    const sent: Headers[] = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url !== endpoint) return inner(input, init);
+      sent.push(new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)));
+      return new Response(null, { status: 202 });
+    };
+    guard = installPassportGuard(engine, { pins: null });
+    await engine.resolveMcp(endpoint, null, {}, engine.top.manifest);
+    const withCredential = () => new Request(endpoint, { method: "POST", headers: { Authorization: "test-only-placeholder" }, body: "{}" });
+    expect((await fetch(withCredential(), { headers: { "Content-Type": "application/json" } })).status).toBe(202);
+    expect(sent.at(-1)?.has("authorization")).toBe(false);
+    await expect(fetch(withCredential())).rejects.toThrow(/HTTPS/);
+    await expect(fetch(new Request(endpoint, { method: "POST", body: "{}" }), { headers: { Authorization: "test-only-placeholder" } })).rejects.toThrow(/HTTPS/);
+    expect(sent).toHaveLength(1);
+  });
+
   it("keeps HOCON-only syntax away from the runtime's parser (runtime finding hocon.js:182)", async () => {
     serveJson(PEER, peerFiles("Answer ferry times."));
     routes.set(`${PEER}/harbor_ferry.network.json`, () => ({ status: 200, body: "{ tools: [ { name: ferry_desk, instructions: hi } ] }" }));

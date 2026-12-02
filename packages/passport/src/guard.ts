@@ -215,20 +215,23 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   const MCP_PROTOCOL_HEADERS = new Set(["content-type", "accept", "mcp-protocol-version", "mcp-session-id"]);
 
   const boundedMcpFetch = async (input: RequestInfo | URL, init: RequestInit | undefined, url: string): Promise<Response> => {
-    // The runtime keeps the caller's header object and reads it on every request, so check
-    // the headers actually sent, not only those present at resolution.
-    if (new URL(url).protocol === "http:") {
-      const sent = new Headers(input instanceof Request ? input.headers : undefined);
-      new Headers(init?.headers).forEach((value, key) => sent.set(key, value));
-      for (const key of sent.keys()) {
-        if (!MCP_PROTOCOL_HEADERS.has(key)) throw new TypeError(`Agent Passport: refuse to send MCP credentials over HTTP; use HTTPS for ${url}.`);
-      }
-    }
     const cacheKey = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const client = engine._mcpClients?.get(cacheKey);
     const invalidate = () => {
       if (engine._mcpClients?.get(cacheKey) === client) engine._mcpClients?.delete(cacheKey);
     };
+    // The runtime keeps the caller's header object and reads it on every request, so check
+    // the headers actually sent, not only those present at resolution. As in fetch itself,
+    // init.headers replace a Request's headers instead of adding to them.
+    if (new URL(url).protocol === "http:") {
+      const sent = new Headers(init?.headers !== undefined ? init.headers : input instanceof Request ? input.headers : undefined);
+      for (const key of sent.keys()) {
+        if (MCP_PROTOCOL_HEADERS.has(key)) continue;
+        // The refused request may be initialize; the runtime would keep that rejection.
+        invalidate();
+        throw new TypeError(`Agent Passport: refuse to send MCP credentials over HTTP; use HTTPS for ${url}.`);
+      }
+    }
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(new Error(`Agent Passport: the MCP server at ${url} did not finish within ${mcpTimeoutMs} ms.`)), mcpTimeoutMs);
     const signals = [deadline.signal, init?.signal, input instanceof Request ? input.signal : undefined].filter((s): s is AbortSignal => !!s);
@@ -257,6 +260,12 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     }
     if (!response.body) {
       clearTimeout(timer);
+      // A successful initialize must carry its reply; without one the runtime keeps a rejected
+      // initialization. A notification needs no body.
+      if (method === "initialize" && response.ok) {
+        invalidate();
+        throw new TypeError(`Agent Passport: the MCP server at ${url} answered initialize with HTTP ${response.status} and no reply.`);
+      }
       return response;
     }
     let size = 0;
