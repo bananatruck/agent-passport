@@ -49,6 +49,8 @@ export async function inspectPeer(input: string, options: InspectOptions = {}): 
     pass("url", "Peer URL accepted", `Network ${parsed.networkName} at ${parsed.networkUrl}; manifest base ${parsed.siteBase}.`);
     const limits = { ...DEFAULT_LIMITS, ...options.limits };
     for (const [key, value] of Object.entries(limits)) if (!Number.isFinite(value) || value <= 0 || !Number.isInteger(value)) throw new PassportError("URL_INVALID", `Limit ${key} must be a positive integer.`);
+    // Timers take a signed 32-bit delay; a larger one fires at once (Node) or overflows (browsers).
+    if (limits.timeoutMs > 2 ** 31 - 1) throw new PassportError("URL_INVALID", `Limit timeoutMs must be at most ${2 ** 31 - 1} ms, the largest delay a timer accepts.`);
     const ctx = { fetch: options.fetch ?? globalThis.fetch, limits, checks: report.checks };
     stage = "fetch.manifest";
     const manifestArtifact = await fetchArtifact(resolveUrl(parsed.siteBase, "agent-manifest.json"), "manifest", ctx);
@@ -71,8 +73,11 @@ export async function inspectPeer(input: string, options: InspectOptions = {}): 
     // or links.json's URL would make two checked bodies compete for one address.
     const linksUrl = new URL(resolveUrl(parsed.siteBase, "/links.json")).href;
     const manifestUrl = new URL(resolveUrl(parsed.siteBase, "agent-manifest.json")).href;
-    if (definitionUrl.href === linksUrl || definitionUrl.href === manifestUrl) {
-      throw new PassportError("DEFINITION_SHAPE", `The network definition is published at ${definitionUrl.href}, the address of the ${definitionUrl.href === linksUrl ? "links file" : "manifest"}; a definition needs its own file.`);
+    // HTTP requests omit the fragment, so compare the resource that is actually fetched.
+    const definitionResource = new URL(definitionUrl.href);
+    definitionResource.hash = "";
+    if (definitionResource.href === linksUrl || definitionResource.href === manifestUrl) {
+      throw new PassportError("DEFINITION_SHAPE", `The network definition is published at ${definitionUrl.href}, the address of the ${definitionResource.href === linksUrl ? "links file" : "manifest"}; a definition needs its own file.`);
     }
     if (definitionUrl.origin !== parsed.origin) {
       const accepted = await options.confirmDestination?.({ origin: definitionUrl.origin, url: definitionUrl.href, purpose: "network definition" });
