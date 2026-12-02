@@ -719,6 +719,25 @@ describe("installPassportGuard", () => {
     expect(await second.listTools()).toEqual([]);
   });
 
+  it("keeps an established MCP client when a later call's stream ends without its reply", async () => {
+    const engine = await bootEngine();
+    const endpoint = "https://mcp.example/mcp";
+    engine.top.manifest.allowed_peers.push(endpoint);
+    let lists = 0;
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) !== endpoint) return inner(input, init);
+      const rpc = JSON.parse(String(init?.body));
+      if (rpc.method === "tools/list" && ++lists === 1) return new Response("data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{}}\n\n", { headers: { "Content-Type": "text/event-stream" } });
+      return rpc.id === undefined ? new Response(null, { status: 202 }) : Response.json({ jsonrpc: "2.0", id: rpc.id, result: rpc.method === "tools/list" ? { tools: [] } : {} });
+    };
+    guard = installPassportGuard(engine, { pins: null });
+    const client = await engine.resolveMcp(endpoint, null, {}, engine.top.manifest);
+    await expect(client.listTools()).rejects.toThrow();
+    expect(await engine.resolveMcp(endpoint, null, {}, engine.top.manifest)).toBe(client);
+    expect(await client.listTools()).toEqual([]);
+  });
+
   it("evicts the MCP client when initialize succeeds without a body", async () => {
     const engine = await bootEngine();
     const endpoint = "https://mcp.example/mcp";

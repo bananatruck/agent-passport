@@ -396,8 +396,9 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     if (rpc && typeof rpc === "object" && "id" in rpc && (typeof rpc.id === "string" || typeof rpc.id === "number")) {
       // The runtime retains rejected initialization promises. Evict that client even
       // when transport succeeded, so a later resolution can start a fresh session.
-      // A successful response must carry the reply; the runtime reads an error status itself.
-      checked = capped.pipeThrough(mcpResponseTransform(rpc.id, response.headers.get("content-type") ?? "", method === "initialize" ? invalidate : undefined, response.ok));
+      // A successful initialize must carry its reply, since the runtime keeps a failed one; a later
+      // call without a reply fails in the runtime on its own and leaves the session usable.
+      checked = capped.pipeThrough(mcpResponseTransform(rpc.id, response.headers.get("content-type") ?? "", method === "initialize" ? invalidate : undefined, method === "initialize" && response.ok));
     }
     // A request without a JSON-RPC body still gets the transport limits.
     const reader = checked.getReader();
