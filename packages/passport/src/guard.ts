@@ -71,7 +71,11 @@ export interface GuardOptions {
 export interface GuardHandle {
   /** Latest report per normalized network URL. */
   readonly reports: Map<string, PassportReport>;
-  /** Restore the runtime's original methods and fetch. */
+  /**
+   * Restore the runtime's original methods and fetch. A partner resolution that has not
+   * started compiling is refused; one already compiling keeps reading the checked bytes, and
+   * fetch is restored when it ends.
+   */
   uninstall(): void;
 }
 
@@ -169,6 +173,13 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
   // Guarded compiles run one at a time: two overlapping resolutions could otherwise replace or
   // delete each other's served files. Inspections still run in parallel.
   let compileQueue: Promise<void> = Promise.resolve();
+  // Guarded compiles that are reading checked bytes right now. Uninstall cancels resolutions
+  // that have not started compiling, but one already compiling keeps its verified fetch scope
+  // until its _compile ends, so the runtime never reads the partner's live files instead.
+  let compiling = 0;
+  const restoreFetch = () => {
+    if (globalThis.fetch === guardedFetch) globalThis.fetch = originalFetch;
+  };
   // Endpoints declared by partners the guard has loaded. The runtime calls them later without
   // further checks, so the guard tightens those calls from outside the runtime.
   const restTargets = new Set<string>();
@@ -294,6 +305,11 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
           status: file.status,
           headers: { "content-type": file.contentType },
         });
+      }
+      // After uninstall only a compile that was already running is still guarded.
+      if (!installed) {
+        if (sealedOrigins.has(new URL(url).origin)) throw new TypeError(`Agent Passport: refused an unverified request to ${new URL(url).origin} while loading a checked partner.`);
+        return realFetch(input as RequestInfo, init);
       }
       const withoutQuery = url.split(/[?#]/)[0]!;
       // One endpoint may serve both tools, so REST redirect refusal must retain MCP bounds.
@@ -429,6 +445,9 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     compileQueue = new Promise<void>((resolve) => (releaseQueue = resolve));
     await previous;
     try {
+      // Approval and the queue can both outlast the guard. Once it is uninstalled, nothing
+      // would serve the checked bytes to a compile that starts now.
+      if (!installed) block("the guard was uninstalled before the checked files could be loaded.");
       // Another resolution of the same partner may have compiled it while this one waited.
       const compiled = engine.registry.get(origin, lastSeg);
       if (compiled && sessionDigests.get(compiled) === report.digest?.combined) {
@@ -453,8 +472,11 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
         const left = (sealedOrigins.get(peerOrigin) ?? 1) - 1;
         if (left <= 0) sealedOrigins.delete(peerOrigin);
         else sealedOrigins.set(peerOrigin, left);
+        compiling -= 1;
+        if (!installed && compiling === 0) restoreFetch();
         releaseQueue();
       };
+      compiling += 1;
       for (const [url, file] of files) served.set(url, file);
       sealedOrigins.set(peerOrigin, (sealedOrigins.get(peerOrigin) ?? 0) + 1);
       try {
@@ -550,7 +572,8 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
       if (originalResolveLink) engine.resolveLink = originalResolveLink;
       if (originalSubmitActions) engine.submitActions = originalSubmitActions;
       if (trace && originalTraceExport) { trace.removeEventListener("event", trimTrace); trace.export = originalTraceExport; }
-      if (globalThis.fetch === guardedFetch) globalThis.fetch = originalFetch;
+      // A compile that is reading checked bytes restores fetch itself when it ends.
+      if (compiling === 0) restoreFetch();
     },
   };
 }
