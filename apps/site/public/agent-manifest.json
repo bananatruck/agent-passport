@@ -29,7 +29,7 @@
   "peer_policy": {
     "mode": "closed",
     "deny_origins": [],
-    "note": "Calls only the three partner networks named in trip_desk.network.json, after the visitor agrees and Agent Passport has checked each one against passports.json."
+    "note": "The runtime admits any network on https://raw.githubusercontent.com, the origin of the three partner networks named in trip_desk.network.json. Each loads only after the visitor agrees and Agent Passport checks it: a network pinned in passports.json loads when it still matches its pin, and any other network on that origin is unreviewed and needs the visitor's approval."
   },
   "agent_mcp": {
     "protocol": "nsdeploy-agent-mcp/v1",
