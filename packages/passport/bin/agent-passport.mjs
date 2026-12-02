@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { open, readFile, writeFile, rename, rm, stat } from "node:fs/promises";
+import { open, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
@@ -24,53 +24,52 @@ function describe(report, fallback) {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Who holds a pin-file lock, and whether that holder is gone. */
+/** The process id recorded in a pin-file lock, and whether that process still runs. */
 async function lockHolder(lock) {
   let text;
   try { text = await readFile(lock, "utf8"); }
-  catch (error) { if (error?.code === "ENOENT") return { text: null, stale: false, gone: true }; throw error; }
-  const pid = /^[1-9]\d*\n?$/.test(text) ? Number(text) : null;
-  if (pid === null) {
-    // A holder writes its process id right after creating the lock; an unreadable lock that
-    // stays that way was left by a process that stopped in between.
-    try { return { text, pid, stale: Date.now() - (await stat(lock)).mtimeMs > 10_000 }; }
-    catch (error) { if (error?.code === "ENOENT") return { text: null, stale: false, gone: true }; throw error; }
-  }
-  try { process.kill(pid, 0); return { text, pid, stale: false }; }
-  catch (error) { return { text, pid, stale: error?.code === "ESRCH" }; }
+  catch (error) { if (error?.code === "ENOENT") return { gone: true }; throw error; }
+  const first = text.split("\n", 1)[0];
+  // A holder writes its process id right after creating the lock, so a lock without one yet
+  // belongs to a command that is starting.
+  if (!/^[1-9]\d*$/.test(first)) return { pid: null, running: true };
+  const pid = Number(first);
+  try { process.kill(pid, 0); return { pid, running: true }; }
+  catch (error) { return { pid, running: error?.code !== "ESRCH" }; }
 }
 
 /**
  * Run `work` while holding an exclusive lock on `file`, so concurrent pin commands cannot
- * read the same pins and each replace the file with only their own change. The lock is a
- * sibling file created with O_EXCL that holds the owner's process id; a lock whose process
- * no longer runs is taken over.
+ * read the same pins and each replace the file with only their own change.
+ * The lock is a sibling file created with O_EXCL that records the owner's process id and a
+ * random token. Only its owner removes it: a lock left by a process that no longer runs is
+ * reported, not taken over, because no file system offers an atomic check-and-remove and two
+ * commands recovering it at once could both end up holding it.
  */
 async function withFileLock(file, timeoutMs, work) {
   const lock = `${file}.lock`;
+  const mine = `${process.pid}\n${randomUUID()}\n`;
   const deadline = Date.now() + timeoutMs;
   for (let delay = 10; ; delay = Math.min(delay * 2, 200)) {
     let handle;
     try { handle = await open(lock, "wx", 0o600); }
     catch (error) { if (error?.code !== "EEXIST") throw error; }
     if (handle) {
-      try { await handle.writeFile(`${process.pid}\n`); await handle.close(); }
+      try { await handle.writeFile(mine); await handle.close(); }
       catch (error) { await handle.close().catch(() => {}); await rm(lock, { force: true }); throw error; }
       break;
     }
     const holder = await lockHolder(lock);
     if (holder.gone) continue;
-    if (holder.stale) {
-      // Remove only the stale lock that was read, not one a live command created since.
-      const again = await lockHolder(lock);
-      if (again.text === holder.text) await rm(lock, { force: true });
-      continue;
-    }
+    if (!holder.running) throw new Error(`${lock} was left by process ${holder.pid}, which is no longer running. If no pin command is running, remove it and pin again.`);
     if (Date.now() >= deadline) throw new Error(`${file} is locked by another pin command (process ${holder.pid ?? "unknown"}). If none is running, remove ${lock}.`);
     await sleep(delay);
   }
   try { return await work(); }
-  finally { await rm(lock, { force: true }); }
+  finally {
+    // Remove the lock only while it is still this command's own.
+    if (await readFile(lock, "utf8").catch(() => null) === mine) await rm(lock, { force: true });
+  }
 }
 
 /**

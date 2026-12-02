@@ -117,21 +117,27 @@ describe("pin file updates", () => {
     expect(await readdir(directory)).toEqual(["pins.json"]);
   });
 
-  it("takes over a lock left by a process that no longer runs, and waits for a live one", async () => {
+  it("reports a lock left by a process that no longer runs instead of taking it over, and waits for a live one", async () => {
     const file = join(directory, "pins.json");
     const cli = commands();
-    // A process id that cannot belong to a running process.
-    await writeFile(`${file}.lock`, "2147483647\n");
     expect(await cli.run(["pin", peer, "--file", file])).toBe(0);
-    expect(await readdir(directory)).toEqual(["pins.json"]);
-    await writeFile(`${file}.lock`, `${process.pid}\n`);
     const before = await readFile(file, "utf8");
+    // A process id that cannot belong to a running process.
+    await writeFile(`${file}.lock`, "2147483647\nleft-behind\n");
+    expect(await cli.run(["pin", peer, "--file", file, "--label", "Later"])).toBe(1);
+    expect(cli.error()).toContain("no longer running");
+    expect(await readFile(file, "utf8")).toBe(before);
+    expect(await readFile(`${file}.lock`, "utf8")).toBe("2147483647\nleft-behind\n");
+    await writeFile(`${file}.lock`, `${process.pid}\nheld\n`);
     let error = "";
     const api: typeof core = { ...core, inspectPeer: (url, options = {}) => core.inspectPeer(url, { ...options, fetch: fakeFetch(routes()) }) };
     expect(await runCli(["pin", peer, "--file", file, "--label", "Later"], { api, stdout: () => {}, stderr: (text: string) => { error += text; }, lockTimeoutMs: 300 })).toBe(1);
     expect(error).toContain("locked");
     expect(await readFile(file, "utf8")).toBe(before);
-    expect(await readFile(`${file}.lock`, "utf8")).toBe(`${process.pid}\n`);
+    expect(await readFile(`${file}.lock`, "utf8")).toBe(`${process.pid}\nheld\n`);
+    await rm(`${file}.lock`);
+    expect(await cli.run(["pin", peer, "--file", file, "--label", "Later"])).toBe(0);
+    expect(await readdir(directory)).toEqual(["pins.json"]);
   });
 });
 
