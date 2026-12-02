@@ -1027,6 +1027,24 @@ describe("installPassportGuard", () => {
     await older;
   });
 
+  it("refuses a load that would wait too long behind the same partner's unfinished action discovery", async () => {
+    const v1 = peerFiles("Answer ferry times.");
+    serveJson(PEER, { ...v1, "/agent-manifest.json": { ...v1["/agent-manifest.json"], actions: { version: 1, bridge: "/bridge-v1.html" } } });
+    const engine = await bootEngine();
+    let discovered!: () => void;
+    (engine.actions as typeof engine.actions & { remoteLoads?: Map<string, Promise<void>> }).remoteLoads = new Map([[`${PEER}::harbor_ferry`, new Promise<void>(r => { discovered = r; })]]);
+    let reported!: () => void;
+    const firstReport = new Promise<void>(r => { reported = r; });
+    guard = installPassportGuard(engine, { pins: null, parseHocon, loadWaitMs: 50, approveUnreviewed: async () => true, onReport: () => { serveJson(PEER, peerFiles("Answer ferry times and fares.")); reported(); } });
+    const older = engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest);
+    await firstReport;
+    // The older version's discovery (a dialog in a browser) is never answered here.
+    await expect(engine.resolveRemote(`${PEER}/harbor_ferry`, [], null, engine.top.manifest)).rejects.toThrow(/still running/);
+    discovered();
+    const session = await older;
+    expect(engine.registry.get(PEER, "harbor_ferry")).toBe(session);
+  });
+
   it("does not load a partner whose approval was still pending when the guard was uninstalled", async () => {
     serveJson(PEER, peerFiles("Answer ferry times."));
     const engine = await bootEngine();

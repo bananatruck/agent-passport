@@ -70,6 +70,12 @@ export interface GuardOptions {
    * Defaults: 60 seconds and 5 MiB.
    */
   mcpLimits?: { timeoutMs?: number; bytes?: number };
+  /**
+   * How long a partner load waits for an earlier load of the same partner network to finish,
+   * including its action discovery, which can wait for the visitor. After that the later load
+   * is refused. Default: 120 seconds.
+   */
+  loadWaitMs?: number;
 }
 
 export interface GuardHandle {
@@ -475,19 +481,26 @@ export function installPassportGuard(engine: NsdeployEngine, options: GuardOptio
     }
     const peerOrigin = new URL(origin).origin;
     const networkKey = `${origin}::${lastSeg}`;
-    const earlier = networkLoads.get(networkKey);
+    const earlier = networkLoads.get(networkKey) ?? Promise.resolve();
     let networkDone!: () => void;
     const settled = new Promise<void>((resolve) => (networkDone = resolve));
-    networkLoads.set(networkKey, settled);
+    // A later load waits for every earlier one, even if this one gives up waiting.
+    const tail = Promise.all([earlier, settled]).then(() => {
+      if (networkLoads.get(networkKey) === tail) networkLoads.delete(networkKey);
+    });
+    networkLoads.set(networkKey, tail);
+    let waitTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      // The earlier resolution may be waiting on a visitor in its action discovery; uninstall
-      // ends this wait at once instead.
-      await Promise.race([earlier, uninstalled]);
+      // The earlier resolution may be waiting on a visitor in its action discovery, which has
+      // no deadline of its own. Uninstall ends this wait at once, and it is bounded anyway.
+      const expired = new Promise<"expired">((resolve) => (waitTimer = setTimeout(() => resolve("expired"), options.loadWaitMs ?? 120_000)));
+      const outcome = await Promise.race([earlier.then(() => "done" as const), uninstalled.then(() => "uninstalled" as const), expired]);
       if (!installed) block("the guard was uninstalled before the checked files could be loaded.");
+      if (outcome === "expired") block("an earlier load of this partner network is still running, perhaps waiting for the visitor, so this one was not started.");
       return await compileChecked();
     } finally {
+      clearTimeout(waitTimer);
       networkDone();
-      if (networkLoads.get(networkKey) === settled) networkLoads.delete(networkKey);
     }
 
     async function compileChecked(): Promise<unknown> {

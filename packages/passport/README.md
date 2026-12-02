@@ -97,6 +97,10 @@ Without the callback, tool calls are refused, because the reference runtime's pr
 The demo uses a scrollable confirmation dialog.
 
 Action receipts remain in the chat that started the action, even when a new chat starts before completion.
+One partner network loads at a time, through its action discovery, so a newer approved version never shares the action catalog discovered for an older one.
+Replacing a version drops the older version's actions and the proposals that bound them.
+A load that would wait longer than `loadWaitMs` (default 120 seconds) behind an earlier load of the same network is refused.
+`uninstall()` refuses partner loads that are still waiting for approval or for an earlier load; a load that is already compiling keeps its checked bytes until it ends.
 The guard retains the latest 1,000 trace events and keeps active spans separately.
 Trace exports include `truncated` and `omittedEvents` when history has been dropped.
 
