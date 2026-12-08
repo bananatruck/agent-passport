@@ -106,7 +106,7 @@ Without a key, the site's default model is the runtime's built-in scripted mock,
 
 ## Status
 
-Built in one night for the Open Agentic Web Challenge, then deployed.
+Built in one night for the Open Agentic Web Challenge (2026-11-17), deployed, then hardened through review rounds to 2026-11-24.
 
 - Working and tested: the checker, pins, CLI, card, runtime guard, and the Tidewater Trip Desk demo with three partner sites, offline and on GitHub Pages.
 - Automated checks: 348 unit and integration tests (including runs of the reference runtime's real `Engine`), lint, type-check, the production build, and a Playwright browser run of the whole demo at 1440 by 900 and 390 by 844 that also fails on console errors and failed requests.
