@@ -59,7 +59,7 @@ Bodies must be valid UTF-8 and strict JSON, with no duplicate keys at any depth,
 The manifest has a `networks` entry whose `name` exactly equals the requested network name, with string `front_man` and `hocon` values; no other entry is ever selected.
 The definition URL is resolved against the site base; a definition on a different origin is a new destination that needs its own consent before it is fetched.
 The definition has a non-empty `tools` array, every agent has a non-empty unique name after trimming, every tool reference is classifiable as an internal agent, an HTTP(S) or `/`-prefixed external network, an MCP reference, or a declared link slot, and the runtime's derived front agent equals the manifest's `front_man`.
-An agent with a `class` key is an executable definition: it is refused unless the manifest declares a `coded_tools` bundle, and the card warns when that bundle has no SRI digest. An agent the runtime treats as a REST `toolbox` (falsy `class`, truthy `toolbox`) is refused unless its `args.url` is on the partner's own origin and its method is a string; the bundle itself is fetched later by the runtime and is not checked by Agent Passport.
+An agent with a `class` key is an executable definition: it is refused unless the manifest declares a `coded_tools` bundle, and the card warns when that bundle has no SRI digest. An agent the runtime treats as a REST `toolbox` (falsy `class`, truthy `toolbox`) is refused unless its `args.url` is on the partner's own origin and its method, if present, is a string that is an HTTP method token (an absent or empty method means `GET`); the bundle itself is fetched later by the runtime and is not checked by Agent Passport.
 Effective instructions are the trimmed `instructions` and `command` of each agent after the same `{token}` substitution the runtime applies; those are the texts that are hashed, diffed and shown. The runtime may add its own text (a default prompt for an agent with none, and CRUSE rendering rules when the network turns CRUSE on); that text comes from the runtime, not the partner, and the card notes it separately.
 Any string in the manifest or the definition (including names, descriptions, the brand and instructions) that contains bidirectional control characters or Unicode tag characters (the "ASCII smuggling" block U+E0000 to U+E007F) are refused, and the hidden text is decoded and shown.
 The digests are SHA-256 over the canonical JSON of the selected manifest entry plus `coded_tools`, over the canonical JSON of the effective definition, and over the canonical JSON of the peer's `links.json` entry for that network, because the runtime merges that file into the network.
@@ -96,7 +96,9 @@ function comparePin(report: PassportReport, pin: PinEntry): { status: "match" | 
 function findPin(pins: PinFile | null | undefined, networkUrl: string): PinEntry | null;
 function parsePinFile(text: string): PinFile; // validates shape, throws PassportError on bad input
 function installPassportGuard(engine: NsdeployEngine, options: GuardOptions): GuardHandle;
-// <agent-passport-card> custom element: set .report (and optionally .decide = true); in decide mode it emits "passport-decision" with detail { decision: "load" | "decline" }.
+// <agent-passport-card> custom element: set .report (and optionally .decide = true). In decide mode, only unreviewed and
+// changed reports show the buttons and emit "passport-decision" with detail { decision: "load" | "decline" }; verified and
+// refused reports emit nothing, so a caller decides those from report.verdict.
 ```
 
 `InspectOptions` has `fetch` (injectable), `pins`, `limits`, `allowLoopbackHttp` (default true), `confirmDestination({ origin, url, purpose })` for any extra origin such as a cross-origin definition (default: refuse), and `now`.

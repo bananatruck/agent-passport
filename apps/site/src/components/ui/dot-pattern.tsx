@@ -72,6 +72,9 @@ function Dot({
   );
 }
 
+/** Most dots one pattern draws; the hero's 20-pixel grid stays well below it. */
+const MAX_DOTS = 10_000;
+
 export function DotPattern({
   width = 18,
   height = 18,
@@ -103,10 +106,18 @@ export function DotPattern({
     return () => observer.disconnect();
   }, []);
 
-  const stepX = Number.isFinite(width) && width > 0 ? width : 18;
-  const stepY = Number.isFinite(height) && height > 0 ? height : 18;
-  const cols = Math.max(1, Math.ceil(dimensions.width / stepX));
-  const rows = Math.max(1, Math.ceil(dimensions.height / stepY));
+  let stepX = Number.isFinite(width) && width > 0 ? width : 18;
+  let stepY = Number.isFinite(height) && height > 0 ? height : 18;
+  // Cap the number of SVG nodes: a tiny spacing on a large box would otherwise allocate
+  // millions of dots (or throw RangeError). Past the cap, widen the spacing evenly instead.
+  const wanted = Math.ceil(dimensions.width / stepX) * Math.ceil(dimensions.height / stepY);
+  if (wanted > MAX_DOTS) {
+    const scale = Math.sqrt(wanted / MAX_DOTS);
+    stepX *= scale;
+    stepY *= scale;
+  }
+  const cols = Math.max(1, Math.min(MAX_DOTS, Math.ceil(dimensions.width / stepX)));
+  const rows = Math.max(1, Math.min(Math.floor(MAX_DOTS / cols), Math.ceil(dimensions.height / stepY)));
   const dots = Array.from({ length: cols * rows }, (_, i) => {
     const col = i % cols;
     const row = Math.floor(i / cols);

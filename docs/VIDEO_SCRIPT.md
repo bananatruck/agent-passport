@@ -8,7 +8,8 @@ The narration is about 230 words, which fits the 1:48 of footage at a calm pace.
 ## Before you record
 
 1. Make the footage, or reuse the one already made: `node scripts/record-demo.mjs` writes `submission/video/agent-passport-footage.mp4` (1:48, silent, the live site at 1920 by 1080) and `submission/video/scenes.json`.
-2. Play the footage and read the narration below aloud at a calm, normal pace, starting each paragraph when the timer reaches its start time. Record your voice with any recorder (a phone voice memo is fine). You do not need to film yourself.
+2. Play the footage and read the narration below aloud at a calm, normal pace, starting each paragraph when the timer reaches its start time.
+   If you recorded new footage, take the start times from the new `submission/video/scenes.json`, not from the table below: a scene that ran long starts every later scene late. Record your voice with any recorder (a phone voice memo is fine). You do not need to film yourself.
 3. Run `scripts/mux-voice.sh <your-recording>`; it writes `submission/video/agent-passport-final.mp4`. Watch it once.
 
 ## Shots

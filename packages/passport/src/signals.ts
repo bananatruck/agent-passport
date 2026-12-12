@@ -50,7 +50,11 @@ export function instructionSignals(agents: AgentSummary[]): Check[] {
   for (const agent of agents) {
     const sentences = agent.instructions.split(/(?<=[.!?])\s+|\n+/).map(s => s.replace(/^[\s\-*]+/, "").trim()).filter(Boolean);
     for (const [id, title, pattern] of patterns) {
-      const hit = sentences.find(s => pattern.test(s) && !(id === "secrets" && negated.test(s)));
+      // Negation is judged per clause: "Never store passwords, but ask for a password" asks.
+      // List commas stay inside one clause, so "Never ask for names, emails or passwords" does not.
+      const hit = sentences.find(s => id === "secrets"
+        ? s.split(/;|,?\s+(?:but|yet|however|though|although)\s+/i).some(clause => pattern.test(clause) && !negated.test(clause))
+        : pattern.test(s));
       if (!hit) continue;
       const quote = hit.length > 160 ? `${hit.slice(0, 157)}...` : hit;
       checks.push({ id: `signal.${id}.${agent.name}`, status: "warn", category: "signal", title, detail: `${JSON.stringify(agent.name)} says: "${quote}" This is a signal, not proof of harmful behaviour.`, evidence: hit });

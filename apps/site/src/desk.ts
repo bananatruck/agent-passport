@@ -18,6 +18,8 @@ export interface DecisionEventDetail {
 }
 
 export interface OutcomeEventDetail {
+  /** The report this outcome decides: the guard passes the same object to onReport and onDecision. */
+  report: PassportReport;
   networkUrl: string;
   loaded: boolean;
 }
@@ -118,7 +120,7 @@ export function startDesk(root: HTMLElement): Promise<void> {
         return false;
       },
       onDecision: (report, loaded) => {
-        window.dispatchEvent(new CustomEvent("passport:outcome", { detail: { networkUrl: report.networkUrl ?? report.input, loaded } }));
+        window.dispatchEvent(new CustomEvent("passport:outcome", { detail: { report, networkUrl: report.networkUrl ?? report.input, loaded } }));
       },
     });
   })();

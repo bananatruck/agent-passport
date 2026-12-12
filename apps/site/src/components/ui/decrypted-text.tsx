@@ -350,7 +350,13 @@ export default function DecryptedText({
   };
 
   const finishRun = (run: Run) => {
-    if (!loop) return;
+    // A loop's hiding run that ends after looping was turned off would leave the text
+    // scrambled with nothing left to reveal it, so reveal it. A hiding run the visitor asked
+    // for (click toggle) is not a loop run and stays hidden.
+    if (!loop) {
+      if (!run.forward && run.cycle) startRun(true);
+      return;
+    }
     if (run.forward) {
       schedule(
         () => engineRef.current?.startRun(false, { cycle: true }),
@@ -521,7 +527,18 @@ export default function DecryptedText({
     const viewTrigger = animateOn === "view" || animateOn === "inViewHover";
     if (!viewTrigger && !loop) return;
     const node = containerRef.current;
-    if (!node || typeof IntersectionObserver === "undefined") return;
+    if (!node) return;
+    if (typeof IntersectionObserver === "undefined") {
+      // Without an observer no view can trigger the reveal; show the decoded text at once.
+      if (viewTrigger && !playedRef.current) {
+        playedRef.current = true;
+        engineRef.current?.stopRun();
+        targetRef.current = true;
+        maskRef.current = chars.map(() => true);
+        engineRef.current?.paint();
+      }
+      return;
+    }
     const observer = new IntersectionObserver(
       (entries) => {
         const visible = entries.some((entry) => entry.isIntersecting);

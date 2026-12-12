@@ -103,3 +103,32 @@ describe("<agent-passport-card> agent prompts", () => {
     expect(text).toContain("generic default prompt");
   });
 });
+
+describe("<agent-passport-card> decisions and registration", () => {
+  it("moves focus to the decision confirmation, unless the host moved it while handling the decision", () => {
+    const card = mount(report({ verdict: "unreviewed" }), true);
+    const load = card.shadowRoot!.querySelector<HTMLButtonElement>("button.load")!;
+    load.focus();
+    load.click();
+    const confirmation = card.shadowRoot!.querySelector<HTMLElement>(".decided")!;
+    expect(card.shadowRoot!.activeElement).toBe(confirmation);
+
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    const other = mount(report({ verdict: "unreviewed" }), true);
+    other.addEventListener("passport-decision", () => elsewhere.focus());
+    const decline = other.shadowRoot!.querySelector<HTMLButtonElement>("button.decline")!;
+    decline.focus();
+    decline.click();
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("registers the card under another tag name after the default one", async () => {
+    const { defineAgentPassportCard } = await import("../src/card.js");
+    expect(() => defineAgentPassportCard("partner-passport")).not.toThrow();
+    const alias = document.createElement("partner-passport") as AgentPassportCard;
+    expect(alias).toBeInstanceOf(AgentPassportCard);
+    alias.report = report();
+    expect(alias.shadowRoot?.querySelector(".stamp")?.textContent).toContain("Changed");
+  });
+});

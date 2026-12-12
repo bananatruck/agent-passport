@@ -1,5 +1,9 @@
-/** Adapt peer-controlled JSON-RPC responses before the reference runtime reads them. */
-export function mcpResponseTransform(expectId: string | number, contentType: string, onRpcError?: () => void): TransformStream<Uint8Array, Uint8Array> {
+/**
+ * Adapt peer-controlled JSON-RPC responses before the reference runtime reads them. With
+ * `requireReply`, a body that ends without a result or error for `expectId` fails the stream,
+ * so the guard sees the failure the runtime would otherwise keep to itself.
+ */
+export function mcpResponseTransform(expectId: string | number, contentType: string, onRpcError?: () => void, requireReply = false): TransformStream<Uint8Array, Uint8Array> {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   const sse = /text\/event-stream/i.test(contentType);
@@ -7,6 +11,7 @@ export function mcpResponseTransform(expectId: string | number, contentType: str
   let line = "";
   let block: string[] = [];
   let afterCr = false;
+  let replied = false;
 
   const accept = (rpc: object) => {
     if ("error" in rpc && rpc.error) onRpcError?.();
@@ -18,6 +23,7 @@ export function mcpResponseTransform(expectId: string | number, contentType: str
     if (!("result" in rpc) && !("error" in rpc)) return true; // notification
     if (!("id" in rpc) || rpc.id !== expectId) return false;
     accept(rpc);
+    replied = true;
     return true;
   };
   const event = (controller: TransformStreamDefaultController<Uint8Array>) => {
@@ -57,6 +63,7 @@ export function mcpResponseTransform(expectId: string | number, contentType: str
             throw new Error("Agent Passport: MCP response has no matching request ID.");
           }
           accept(rpc);
+          replied = true;
           controller.enqueue(encoder.encode(text));
         } else {
           lines(text, controller);
@@ -64,6 +71,7 @@ export function mcpResponseTransform(expectId: string | number, contentType: str
           if (block.length) event(controller);
         }
       }
+      if (requireReply && !replied) throw new Error(`Agent Passport: the MCP response ended without a reply to request ${String(expectId)}.`);
     },
   });
 }
