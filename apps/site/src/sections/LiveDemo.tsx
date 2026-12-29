@@ -1,7 +1,6 @@
 // The live demo: boots the reference runtime with the Agent Passport guard and shows one
 // passport per partner the trip desk contacts. Loaded lazily, after the hero.
 import { useEffect, useRef, useState } from "react";
-import { FileCheck2, KeyRound } from "lucide-react";
 import type { PassportReport } from "agent-passport";
 import { startDesk, type DecisionEventDetail, type OutcomeEventDetail, type ReportEventDetail } from "../desk";
 import { HiddenTextPanel } from "../components/HiddenTextPanel";
@@ -78,49 +77,28 @@ export default function LiveDemo() {
     <section
       id="live-demo"
       aria-labelledby="live-demo-heading"
-      className="border-b border-(--ap-guilloche) py-12"
+      className="border-b border-(--ap-guilloche) py-16 sm:py-20"
     >
       <div className="max-w-3xl">
         <h2
           id="live-demo-heading"
-          className="font-display text-3xl font-bold text-(--ap-text)"
+          className="font-display text-4xl font-bold text-(--ap-text) sm:text-5xl"
         >
-          Tidewater Trip Desk live demo
+          Live demo: Tidewater Trip Desk
         </h2>
-        <p className="mt-2 text-base leading-relaxed text-(--ap-text)/90">
+        <p className="mt-3 text-lg leading-relaxed text-(--ap-text)/90">
           Ask the trip desk assistant to plan a ferry crossing, a room
           booking, or a weekend deal, and watch Agent Passport check each
           linked partner before its agents can run.
         </p>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-3 rounded-lg border border-(--ap-guilloche) bg-(--ap-paper) p-4 text-xs sm:grid-cols-2">
-        <div className="flex items-start gap-2.5">
-          <FileCheck2
-            className="mt-0.5 h-4 w-4 shrink-0 text-(--ap-verified)"
-            aria-hidden="true"
-          />
-          <p className="leading-relaxed text-(--ap-text)">
-            Without an API key, the assistant runs on the built-in
-            browser://mock scripted demo model that calls each linked
-            partner once so you can inspect all three verdicts offline.
-          </p>
-        </div>
-        <div className="flex items-start gap-2.5">
-          <KeyRound
-            className="mt-0.5 h-4 w-4 shrink-0 text-(--ap-unreviewed)"
-            aria-hidden="true"
-          />
-          <p className="leading-relaxed text-(--ap-text)">
-            Open the model configuration panel inside the trip desk runtime
-            to enter a key for OpenRouter, Otari, or any OpenAI-compatible
-            router that allows browser requests; your key is sent only to
-            the router you choose, never to a partner network.
-          </p>
-        </div>
-      </div>
+      <p className="mt-3 max-w-3xl leading-relaxed">
+        No key needed: a scripted stand-in for a model calls each partner once, so you see all three answers.
+        To use a real model, add your own key in AI model settings. It goes only to the provider you choose, never to a partner.
+      </p>
 
-      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+      <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         {/* Trip Desk Assistant Runtime Panel */}
         <div className="flex min-w-0 flex-col rounded-lg border-2 border-(--ap-ink) bg-(--ap-paper) lg:col-span-7">
           <div className="flex items-center justify-between border-b border-(--ap-guilloche) bg-(--ap-ink) px-4 py-3 text-[#E9F1EE]">

@@ -53,16 +53,16 @@ export default function Publishers() {
     <section
       id="publishers"
       aria-labelledby="publishers-heading"
-      className="border-b border-(--ap-guilloche) py-12"
+      className="border-b border-(--ap-guilloche) py-16 sm:py-20"
     >
       <div className="max-w-3xl">
         <h2
           id="publishers-heading"
-          className="font-display text-3xl font-bold text-(--ap-text)"
+          className="font-display text-4xl font-bold text-(--ap-text) sm:text-5xl"
         >
-          For site publishers
+          Put it on your agentic site
         </h2>
-        <p className="mt-2 text-base leading-relaxed text-(--ap-text)/90">
+        <p className="mt-3 text-lg leading-relaxed text-(--ap-text)/90">
           When your agent network links to a partner site, review the
           partner once, commit a passports.json pin file to your repository,
           install the two-line runtime guard, and run the CLI check in
@@ -71,43 +71,43 @@ export default function Publishers() {
       </div>
 
       <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-        <ol className="flex flex-col gap-4 lg:col-span-6">
-          <li className="rounded-lg border border-(--ap-guilloche) bg-(--ap-paper) p-4">
-            <h3 className="font-display text-xl font-bold text-(--ap-text)">
+        <ol className="m-0 list-none p-0 lg:col-span-6">
+          <li className="border-t border-(--ap-guilloche) py-5">
+            <h3 className="font-display text-2xl font-bold text-(--ap-text)">
               1. Pin the partner network you reviewed
             </h3>
-            <p className="mt-1 text-sm leading-relaxed text-(--ap-text)/90">
+            <p className="mt-1 text-base leading-relaxed text-(--ap-text)/90">
               Run the CLI against a partner URL to inspect its manifest,
               effective definition, and links.json entry, then write the
               SHA-256 digests and structural snapshot to passports.json.
             </p>
           </li>
-          <li className="rounded-lg border border-(--ap-guilloche) bg-(--ap-paper) p-4">
-            <h3 className="font-display text-xl font-bold text-(--ap-text)">
+          <li className="border-t border-(--ap-guilloche) py-5">
+            <h3 className="font-display text-2xl font-bold text-(--ap-text)">
               2. Commit passports.json to your repository
             </h3>
-            <p className="mt-1 text-sm leading-relaxed text-(--ap-text)/90">
+            <p className="mt-1 text-base leading-relaxed text-(--ap-text)/90">
               Ship passports.json alongside your site so every visitor&apos;s
               browser compares SHA-256 digests of the live partner&apos;s
               effective content with the ones you reviewed.
             </p>
           </li>
-          <li className="rounded-lg border border-(--ap-guilloche) bg-(--ap-paper) p-4">
-            <h3 className="font-display text-xl font-bold text-(--ap-text)">
+          <li className="border-t border-(--ap-guilloche) py-5">
+            <h3 className="font-display text-2xl font-bold text-(--ap-text)">
               3. Install the guard in two lines
             </h3>
-            <p className="mt-1 text-sm leading-relaxed text-(--ap-text)/90">
+            <p className="mt-1 text-base leading-relaxed text-(--ap-text)/90">
               Wrap your reference runtime Engine instance with
               installPassportGuard so changed or refused partners are held
               before compilation and verified partners compile from the
               already-checked bytes.
             </p>
           </li>
-          <li className="rounded-lg border border-(--ap-guilloche) bg-(--ap-paper) p-4">
-            <h3 className="font-display text-xl font-bold text-(--ap-text)">
+          <li className="border-t border-(--ap-guilloche) py-5">
+            <h3 className="font-display text-2xl font-bold text-(--ap-text)">
               4. Add the check to continuous integration
             </h3>
-            <p className="mt-1 text-sm leading-relaxed text-(--ap-text)/90">
+            <p className="mt-1 text-base leading-relaxed text-(--ap-text)/90">
               Run agent-passport check in CI on a schedule or before
               deployment; the command exits with code 0 when every pinned
               partner matches and code 1 when any partner changed or failed

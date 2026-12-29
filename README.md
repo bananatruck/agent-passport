@@ -4,7 +4,7 @@ Review a partner site's AI agents once, and have every visitor's browser check t
 
 Live demo: https://bananatruck.github.io/agent-passport/
 
-![Agent Passport: a verified partner passport on the Tidewater Trip Desk demo](docs/screenshots/live-desktop-hero.png)
+![The site: "Your site links to someone else's AI agents. Catch it when they change." beside a passport page stamped Verified](docs/screenshots/desktop-hero.png)
 
 Agent Passport is an entry for the [Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.com/).
 It is a small, dependency-free TypeScript library, a web component and a CLI for sites that follow the [Minimum Viable Specification for a Worldwide Agentic Web](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md) (MVP Profile 0.2).
@@ -36,9 +36,9 @@ The same check runs in CI: this repository's partner drift workflow checks the p
 
 | The live demo | The Inspector | On a phone |
 | --- | --- | --- |
-| ![Three partner passports after one request: Verified, Changed, Refused](docs/screenshots/live-desktop-demo.png) | ![The Inspector refusing Gull Deals and decoding its hidden text](docs/screenshots/live-desktop-inspector.png) | ![The demo at 390 pixels wide](docs/screenshots/live-phone-demo.png) |
+| ![Three partner passports after one request: Verified, Changed, Refused](docs/screenshots/desktop-demo.png) | ![The Inspector refusing Gull Deals and decoding its hidden text](docs/screenshots/desktop-inspector.png) | ![The demo at 390 pixels wide](docs/screenshots/phone-demo.png) |
 
-All screenshots come from `SITE_URL=https://bananatruck.github.io/agent-passport/ node scripts/e2e.mjs --screenshots`, which drives the live demo in Chromium.
+All screenshots come from `node scripts/e2e.mjs --screenshots`, which drives the demo in Chromium.
 
 ## What is checked, and what is not
 
@@ -66,6 +66,19 @@ These come from reading the runtime's source (`apps/site/public/runtime/`, vendo
 
 Three outside reviews, including a full-repository CodeRabbit pull request review, tried to get hostile networks stamped as trusted or described wrongly.
 What worked became failing tests and was then fixed, and every attempt is listed in [docs/REDTEAM.md](docs/REDTEAM.md).
+
+## Conformance
+
+The challenge publishes [its own check](https://github.com/cognizant-ai-labs/agentic-web/tree/main/conformance), the one its judges run for Stage One.
+On 2026-12-28, at upstream commit `c108374`, it returned PASS for https://bananatruck.github.io/agent-passport/, and it saw the page ask before contacting a partner.
+It skipped its one real model request, because no key was set.
+The demo's own network has one agent, which the check accepts; section 6 of the specification asks for a demonstration with a two-agent network, so this site does not claim to meet all of section 6.
+
+## Privacy
+
+The site has no accounts and no analytics, and it sets no cookies.
+Its fonts are bundled, so the first load contacts only the site's own host.
+The [privacy page](https://bananatruck.github.io/agent-passport/privacy/) lists what the demo can store and which hosts it contacts, and when.
 
 ## Use it on your agentic site
 
@@ -109,7 +122,7 @@ Without a key, the site's default model is the runtime's built-in scripted mock,
 Built in one night for the Open Agentic Web Challenge, then deployed.
 
 - Working and tested: the checker, pins, CLI, card, runtime guard, and the Tidewater Trip Desk demo with three partner sites, offline and on GitHub Pages.
-- Automated checks: 284 unit and integration tests (including runs of the reference runtime's real `Engine`), lint, type-check, the production build, and a Playwright browser run of the whole demo at 1440 by 900 and 390 by 844 that also fails on console errors and failed requests.
+- Automated checks: 390 unit and integration tests (including runs of the reference runtime's real `Engine`), lint, type-check, the production build, and a Playwright browser run of the whole demo at 1440 by 900 and 390 by 844 that also fails on console errors, failed requests, and anything stored or contacted that the privacy page does not name.
 - Not done: signatures (the spec defines none), checking MCP servers, and a re-consent prompt when a pinned partner changes; the guard holds a changed partner instead.
 - The design mock-ups in `design/mockups/` are captures of the first layout, because the image model was over its quota during the build.
 - How it was built: overnight, by AI coding agents directed by Kesh and reviewed by independent automated reviewers.
@@ -118,4 +131,4 @@ Built in one night for the Open Agentic Web Challenge, then deployed.
 
 MIT for this repository's own code (see `LICENSE`).
 The vendored runtime in `apps/site/public/runtime/` is Apache 2.0 (see its `LICENSE.txt`).
-Ten UI component files come from Magic UI, Aceternity UI, React Bits and 21st.dev and keep their own licenses; two of them (Aceternity UI) are not open source, so see [docs/CREDITS.md](docs/CREDITS.md) before reusing anything under `apps/site/src/components/ui/`.
+Seven UI component files come from Magic UI, Aceternity UI and React Bits and keep their own licenses. The Aceternity UI and React Bits files (four of them) limit redistribution as components, so see [docs/CREDITS.md](docs/CREDITS.md) before reusing anything under `apps/site/src/components/ui/`.

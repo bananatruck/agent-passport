@@ -55,6 +55,8 @@ async function runViewport(browser, { name, width, height }) {
   const page = await context.newPage();
   const errors = [];
   const badRequests = [];
+  const hosts = new Set();
+  context.on("request", (r) => { if (r.url().startsWith("http")) hosts.add(new URL(r.url()).host); });
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("requestfailed", (r) => {
     // The Inspector's hazard fixtures abort or redirect on purpose; nothing else may fail.
@@ -139,6 +141,19 @@ async function runViewport(browser, { name, width, height }) {
     }));
     check(hazardCard.stamp.includes("Refused") && /Redirect refused/.test(hazardCard.text), `${name}: Inspector refuses a cross-origin redirect`);
   }
+
+  // Privacy: everything this visit stored and every host it contacted is on the privacy page.
+  const stored = await page.evaluate(async () => [
+    ...Object.keys(localStorage), ...Object.keys(sessionStorage), ...(await caches.keys()), ...(await indexedDB.databases()).map((d) => d.name ?? ""),
+  ]);
+  await page.goto(new URL("privacy/", SITE).href, { waitUntil: "networkidle" });
+  const policy = await page.locator("main").innerText();
+  const unnamed = stored.filter((key) => !policy.includes(key));
+  const cookies = (await context.cookies()).map((c) => c.name);
+  // Local runs serve the site and its partners from loopback ports, so only other hosts are strangers there.
+  const strangers = [...hosts].filter((host) => (local ? !/^127\.0\.0\.1:/.test(host) : !policy.includes(host)));
+  check(unnamed.length === 0 && cookies.length === 0 && strangers.length === 0,
+    `${name}: the privacy page names everything stored and contacted, and no cookie is set (${JSON.stringify({ stored, unnamed, cookies, strangers })})`);
 
   check(errors.length === 0, `${name}: no page errors (${errors.slice(0, 3).join(" | ")})`);
   check(badRequests.length === 0, `${name}: no failed requests or HTTP errors (${badRequests.slice(0, 3).join(" | ")})`);

@@ -32,6 +32,15 @@ importers:
 
   apps/site:
     dependencies:
+      '@fontsource/big-shoulders':
+        specifier: 6.0.2
+        version: 6.0.2
+      '@fontsource/jetbrains-mono':
+        specifier: 6.0.1
+        version: 6.0.1
+      '@fontsource/public-sans':
+        specifier: 6.0.1
+        version: 6.0.1
       agent-passport:
         specifier: workspace:*
         version: link:../../packages/passport
@@ -146,6 +155,15 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
+
+  '@fontsource/big-shoulders@6.0.2':
+    resolution: {integrity: sha512-49nxWLqKIRRk01ZGVzAkJvSSp/VA+wNfGUKJALdUAEk75Mw1vHod6JfwssPloKGq6p/Sno4aG2wjiKq8VxNwCQ==}
+
+  '@fontsource/jetbrains-mono@6.0.1':
+    resolution: {integrity: sha512-MDLianKJH5ftjBiobI6ZkzSiAbdjudgtSSw2EcNQcktx0mAYdhfcVa1fQIE91Fd0Ii9BU7kYCO1LlPbAZr6PKQ==}
+
+  '@fontsource/public-sans@6.0.1':
+    resolution: {integrity: sha512-4Lw8/GBPAZFmGBvhi1qjmSQMEZ0eY6i1MBPHbglLetCNBV478ZGgOSoF6fqZ6J1XKjI8H1OHxPe4BVxBs3O6kQ==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -1272,6 +1290,12 @@ snapshots:
       levn: 0.4.1
 
   '@exodus/bytes@1.16.0': {}
+
+  '@fontsource/big-shoulders@6.0.2': {}
+
+  '@fontsource/jetbrains-mono@6.0.1': {}
+
+  '@fontsource/public-sans@6.0.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

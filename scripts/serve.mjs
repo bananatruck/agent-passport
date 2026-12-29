@@ -106,7 +106,7 @@ function safeJoin(base, urlPath) {
 function staticServer(base, { cors, rewrites = {}, spa = false }) {
   return createServer(async (req, res) => {
     const path = (req.url || "/").split("?")[0];
-    let file = safeJoin(base, path === "/" ? "/index.html" : path);
+    let file = safeJoin(base, path.endsWith("/") ? `${path}index.html` : path);
     if (!file) {
       res.writeHead(400).end();
       return;

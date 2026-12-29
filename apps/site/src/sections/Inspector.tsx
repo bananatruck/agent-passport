@@ -57,16 +57,16 @@ export default function Inspector() {
       id="inspector"
       data-inspector
       aria-labelledby="inspector-heading"
-      className="border-b border-(--ap-guilloche) py-12"
+      className="border-b border-(--ap-guilloche) py-16 sm:py-20"
     >
       <div className="max-w-3xl">
         <h2
           id="inspector-heading"
-          className="font-display text-3xl font-bold text-(--ap-text)"
+          className="font-display text-4xl font-bold text-(--ap-text) sm:text-5xl"
         >
           Inspect a partner
         </h2>
-        <p className="mt-2 text-base leading-relaxed text-(--ap-text)/90">
+        <p className="mt-3 text-lg leading-relaxed text-(--ap-text)/90">
           Paste any partner network URL or pick a demo partner. Checking
           contacts that partner&apos;s site from your browser, sends no
           cookies or key, and loads none of its agents.

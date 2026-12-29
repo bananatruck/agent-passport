@@ -74,16 +74,16 @@ export default function Stamps() {
     <section
       id="stamps"
       aria-labelledby="stamps-heading"
-      className="py-12"
+      className="py-16 sm:py-20"
     >
       <div className="max-w-3xl">
         <h2
           id="stamps-heading"
-          className="font-display text-3xl font-bold text-(--ap-text)"
+          className="font-display text-4xl font-bold text-(--ap-text) sm:text-5xl"
         >
           What a stamp means
         </h2>
-        <p className="mt-2 text-base leading-relaxed text-(--ap-text)/90">
+        <p className="mt-3 text-lg leading-relaxed text-(--ap-text)/90">
           Agent Passport never claims a partner network is harmless; each
           stamp reports the exact outcome of the structural checks and pin
           comparison.

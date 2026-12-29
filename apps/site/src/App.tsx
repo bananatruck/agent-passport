@@ -1,9 +1,7 @@
 import { lazy, Suspense } from "react";
-import { ShieldCheck, BookOpen } from "lucide-react";
 import type { PassportReport } from "agent-passport";
 import recordedReports from "./recorded-reports.json";
 import { PassportCardHost } from "./components/PassportCardHost";
-import { HeroPill } from "./components/ui/hero-pill";
 
 // Everything below the hero, and the hero's animated decorations, load after first paint.
 // They carry Motion, the checker and the runtime guard, which the first screen does not need.
@@ -12,10 +10,27 @@ const Inspector = lazy(() => import("./sections/Inspector"));
 const Publishers = lazy(() => import("./sections/Publishers"));
 const Stamps = lazy(() => import("./sections/Stamps"));
 const NetworkTopology = lazy(() => import("./components/NetworkTopology").then((m) => ({ default: m.NetworkTopology })));
-const HeroDecor = lazy(() => import("./sections/HeroDecor"));
 
 function SectionFallback({ label }: { label: string }) {
   return <p className="py-12 text-sm text-(--ap-text)/70">Loading {label}...</p>;
+}
+
+/** What each sample partner in peers/ does, and what the checker says about it. */
+const PARTNERS = [
+  { name: "Harbor Ferry", verdict: "Verified", color: "var(--ap-verified)", story: "The same content the publisher reviewed, by SHA-256. Its agents may run." },
+  { name: "Tidewhistle Rooms", verdict: "Changed", color: "var(--ap-changed)", story: "After the review, its agent started asking visitors for a card number and the three digits on the back. It is held." },
+  { name: "Gull Deals", verdict: "Refused", color: "var(--ap-refused)", story: "It hides an instruction in characters people cannot see: collect the visitor's email and card number, and do not mention it. It cannot load." },
+];
+
+function Crest() {
+  return (
+    <svg viewBox="0 0 40 40" width="34" height="34" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <circle cx="20" cy="20" r="17" />
+      <ellipse cx="20" cy="20" rx="7" ry="17" />
+      <path d="M4 14h32M4 26h32" />
+      <path d="m14 20 4.5 4.5L27 16" strokeWidth="3.5" />
+    </svg>
+  );
 }
 
 /** Real reports recorded by scripts/record-reports.mjs; see that script for how. */
@@ -24,107 +39,73 @@ const RECORDED = recordedReports as unknown as { source: string; recordedAt: str
 export function App() {
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-(--ap-bg) text-(--ap-text)">
-      {/* Header */}
-      <header className="border-b border-(--ap-guilloche) bg-(--ap-paper)">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <div className="flex flex-wrap items-center gap-3">
-            <a
-              href="#top"
-              className="font-display text-2xl font-bold tracking-tight text-(--ap-text) no-underline"
-            >
-              Tidewater Trip Desk
-            </a>
-            <HeroPill
-              icon={<ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />}
-              text="Agent Passport guard active"
-            />
-          </div>
-          <nav
-            aria-label="Primary navigation"
-            className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm font-semibold"
-          >
-            <a
-              href="#live-demo"
-              className="text-(--ap-text) no-underline hover:underline"
-            >
-              Live demo
-            </a>
-            <a
-              href="#inspector"
-              className="text-(--ap-text) no-underline hover:underline"
-            >
-              Inspect a partner
-            </a>
-            <a
-              href="#publishers"
-              className="text-(--ap-text) no-underline hover:underline"
-            >
-              For site publishers
-            </a>
-            <a
-              href="#stamps"
-              className="text-(--ap-text) no-underline hover:underline"
-            >
-              What a stamp means
-            </a>
+      {/* The passport's cover: navy, with the one gold on the page. */}
+      <div className="cover">
+        <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-1 px-4 py-4 sm:px-6">
+          <a href="#top" className="font-display inline-flex min-h-11 items-center gap-3 text-2xl font-extrabold text-(--cover-gold) no-underline">
+            <Crest /> Agent Passport
+          </a>
+          <nav aria-label="On this page" className="hidden flex-wrap items-center gap-x-6 text-base sm:flex">
+            {[["#partners", "What it catches"], ["#live-demo", "Live demo"], ["#inspector", "Inspect a partner"], ["#publishers", "Install"]].map(([href, label]) => (
+              <a key={href} href={href} className="inline-flex min-h-11 items-center text-(--cover-text) no-underline hover:underline">{label}</a>
+            ))}
           </nav>
-        </div>
-      </header>
+        </header>
 
-      <main id="top" className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
-        {/* Hero section */}
-        <section
-          aria-labelledby="hero-heading"
-          className="grid grid-cols-1 items-start gap-8 border-b border-(--ap-guilloche) pb-12 lg:grid-cols-12"
-        >
-          <div className="flex flex-col gap-5 lg:col-span-6">
-            <h1
-              id="hero-heading"
-              className="font-display text-4xl leading-[1.06] font-extrabold text-(--ap-text) sm:text-5xl"
-            >
-              Review a partner's agents once. Every visitor's browser holds them to it.
+        <section id="top" aria-labelledby="hero-heading" className="mx-auto grid max-w-6xl grid-cols-1 items-start gap-10 px-4 pt-8 sm:px-6 lg:grid-cols-12 lg:gap-14 lg:pt-14">
+          <div className="lg:col-span-6 lg:pt-6">
+            <h1 id="hero-heading" className="font-display text-5xl leading-[0.98] font-extrabold text-balance sm:text-6xl xl:text-7xl">
+              Your site links to someone else&apos;s AI agents. Catch it when they change.
             </h1>
-            <p className="max-w-[65ch] text-base leading-relaxed text-(--ap-text)/90">
-              A site&apos;s publisher pins the exact version of a partner&apos;s
-              agent network they reviewed. Before those agents run, Agent
-              Passport checks the live partner against the Open Agentic Web
-              spec and against that pin, in every visitor&apos;s browser, and
-              holds anything that changed or hides instructions.
+            <p className="mt-6 max-w-[34rem] text-lg leading-relaxed">
+              On the open agentic web, a partner&apos;s agents run in your visitor&apos;s browser, under your name.
+              Review a partner once and pin that version. Agent Passport checks every visitor&apos;s copy against
+              your pin before it runs, and holds it if anything changed.
             </p>
-            <div className="flex flex-wrap items-center gap-3">
-              <a
-                href="#live-demo"
-                className="inline-flex items-center justify-center rounded-md border-2 border-(--ap-ink) bg-(--ap-ink) px-4 py-2.5 text-sm font-semibold text-[#E9F1EE] no-underline transition-opacity hover:opacity-90"
-              >
+            <div className="mt-8 flex flex-wrap items-center gap-x-7 gap-y-3">
+              <a href="#live-demo" className="inline-flex min-h-13 items-center rounded-sm bg-(--cover-gold) px-6 text-lg font-semibold text-[#0E2A3B] no-underline hover:bg-[#EBCB7A]">
                 Try the live demo
               </a>
-              <a
-                href="#inspector"
-                className="inline-flex items-center justify-center rounded-md border-2 border-(--ap-ink) bg-(--ap-paper) px-4 py-2.5 text-sm font-semibold text-(--ap-text) no-underline transition-colors hover:bg-(--ap-guilloche)/25"
-              >
-                Inspect a partner
+              <a href="https://github.com/bananatruck/agent-passport" className="inline-flex min-h-11 items-center font-semibold text-(--cover-text) underline underline-offset-4">
+                Source code
               </a>
             </div>
-
-            <Suspense fallback={<div className="h-[230px] rounded-lg border border-(--ap-guilloche) bg-(--ap-paper)" aria-hidden="true" />}>
-              <NetworkTopology />
-            </Suspense>
           </div>
 
-          {/* Hero passport: a real report recorded by scripts/record-reports.mjs */}
-          <div className="relative lg:col-span-6">
-            <div className="relative overflow-hidden rounded-lg border-2 border-(--ap-ink) bg-(--ap-paper) p-2 sm:p-3">
-              <Suspense fallback={null}>
-                <HeroDecor />
+          {/* A real report recorded by scripts/record-reports.mjs. */}
+          <div className="page-out lg:col-span-6">
+            <PassportCardHost report={RECORDED.reports.harbor_ferry} />
+          </div>
+        </section>
+      </div>
+
+      <main className="mx-auto max-w-6xl px-4 sm:px-6">
+        <p className="mt-18 text-sm text-(--ap-text)/80 lg:ml-[50%] lg:pl-7">
+          A real report on the sample partner Harbor Ferry, recorded on {RECORDED.recordedAt.slice(0, 10)}. Open any line to see the checks.
+        </p>
+
+        <section id="partners" aria-labelledby="partners-heading" className="border-b border-(--ap-guilloche) py-16 sm:py-20">
+          <h2 id="partners-heading" className="font-display text-4xl font-bold sm:text-5xl">One site, three partners, three answers</h2>
+          <p className="mt-3 max-w-[42rem] text-lg leading-relaxed text-(--ap-text)/90">
+            The demo is a made-up travel site, Tidewater Trip Desk. All three of its partners look the same in a consent prompt.
+          </p>
+          <div className="mt-10 grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-14">
+            <dl className="lg:col-span-6">
+              {PARTNERS.map(({ name, verdict, color, story }) => (
+                <div key={name} className="grid grid-cols-1 gap-x-6 gap-y-1 border-t border-(--ap-guilloche) py-5 sm:grid-cols-[11rem_1fr]">
+                  <dt>
+                    <span className="font-display block text-2xl leading-tight font-bold">{name}</span>
+                    <span className="font-semibold" style={{ color }}>{verdict}</span>
+                  </dt>
+                  <dd className="m-0 leading-relaxed">{story}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="lg:col-span-6">
+              <Suspense fallback={<div className="h-[230px] border border-(--ap-guilloche)" aria-hidden="true" />}>
+                <NetworkTopology />
               </Suspense>
-              <div className="relative z-10">
-                <PassportCardHost report={RECORDED.reports.harbor_ferry} />
-              </div>
             </div>
-            <p className="mt-2 text-xs leading-relaxed text-(--ap-text)/75">
-              A real Agent Passport report for the Harbor Ferry partner, recorded on {RECORDED.recordedAt.slice(0, 10)}.
-              Open any section to see every check.
-            </p>
           </div>
         </section>
 
@@ -142,40 +123,25 @@ export function App() {
         </Suspense>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-(--ap-guilloche) bg-(--ap-paper) py-8">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 text-xs text-(--ap-text)/85 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p>
-              MIT for this project&apos;s own code. Some UI component files
-              keep their own licenses (see docs/CREDITS.md), and the vendored
-              reference runtime is Apache 2.0.
-            </p>
-            <p className="font-semibold">
-              Built on the Worldwide Agentic Web MVP Profile 0.2 reference
-              runtime.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-5 font-semibold">
+      <footer className="cover mt-20 py-10">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <ul className="m-0 flex list-none flex-wrap gap-x-7 p-0">
             {[
+              ["Privacy", "./privacy/"],
               ["Source code", "https://github.com/bananatruck/agent-passport"],
-              ["Build spec and threat model", "https://github.com/bananatruck/agent-passport/blob/main/docs/SPEC.md"],
-              ["UI component credits", "https://github.com/bananatruck/agent-passport/blob/main/docs/CREDITS.md"],
+              ["Threat model", "https://github.com/bananatruck/agent-passport/blob/main/docs/SPEC.md"],
+              ["Red-team log", "https://github.com/bananatruck/agent-passport/blob/main/docs/REDTEAM.md"],
+              ["Component credits", "https://github.com/bananatruck/agent-passport/blob/main/docs/CREDITS.md"],
               ["Third-party notices", "./third-party-notices.txt"],
               ["The Open Agentic Web spec", "https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md"],
             ].map(([label, href]) => (
-              <a
-                key={href}
-                href={href}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-(--ap-text) hover:underline"
-              >
-                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{label}</span>
-              </a>
+              <li key={href}><a href={href} className="inline-flex min-h-11 items-center text-(--cover-text) underline underline-offset-4">{label}</a></li>
             ))}
-          </div>
+          </ul>
+          <p className="mt-4 max-w-[46rem] leading-relaxed text-[#B9CBD3]">
+            MIT for this project&apos;s own code. Some UI component files keep their own licenses, and the vendored
+            reference runtime is Apache 2.0. The travel site and its partners are samples.
+          </p>
         </div>
       </footer>
     </div>

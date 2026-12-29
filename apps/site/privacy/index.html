@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Privacy - Agent Passport</title>
+    <meta name="description" content="What the Agent Passport demo stores in your browser, which hosts it contacts, and how to delete it. This site sets no cookies." />
+    <link rel="canonical" href="https://bananatruck.github.io/agent-passport/privacy/" />
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+  </head>
+  <body>
+    <header class="cover"><div class="mx-auto max-w-[46rem] px-4 py-4"><a href="../" class="font-display inline-flex min-h-11 items-center text-2xl font-extrabold text-(--cover-gold) no-underline">Agent Passport</a></div></header>
+    <main class="prose">
+      <h1>Privacy</h1>
+      <p>This site has no accounts and no analytics, and it sets no cookies. The checks run in your browser.</p>
+
+      <h2>What is stored in your browser</h2>
+      <p>Nothing, unless you change a setting in the demo's assistant.</p>
+      <p>Kept for this tab only, and gone when you close it:</p>
+      <ul>
+        <li><code>nsweb-byok-tab-key</code>, <code>nsweb-byok-key</code>, <code>nsweb-byok-router</code>, <code>nsweb-byok-model</code>: the AI provider, model and key in use, if you add a key.</li>
+        <li><code>nsweb-openrouter-pending</code>: a sign-in to OpenRouter in progress, if you start one.</li>
+      </ul>
+      <p>Kept until you delete it:</p>
+      <ul>
+        <li><code>nsweb-byok-profiles-v1</code>: AI setups you save, keys included, if you add a key.</li>
+        <li><code>nsweb-dev</code>: whether the developer view is on, if you press Developer.</li>
+        <li><code>nsweb-railw</code>: the width of the side panel, if you drag it.</li>
+        <li>Items starting with <code>nsdeploy-link-v1</code>: the address you gave for a linked network, if the assistant asks for one.</li>
+      </ul>
+
+      <h2>Who receives anything</h2>
+      <p>Every host below sees your IP address, as any web server does.</p>
+      <ul>
+        <li><strong>GitHub Pages</strong> (<code>bananatruck.github.io</code>) hosts the site. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>.</li>
+        <li><strong>GitHub's file host</strong> (<code>raw.githubusercontent.com</code>) serves the three sample partners. It is contacted when you allow a partner in the demo or pick one in the Inspector.</li>
+        <li><strong>Any address you type in the Inspector</strong> is contacted from your browser when you press Check partner. The request carries no cookies, key or referrer.</li>
+        <li><strong>The AI provider you choose</strong> receives your key, your questions and what the site's tools return, only if you add a key. Without one, a scripted stand-in answers in your browser and nothing is sent.</li>
+      </ul>
+
+      <h2>How to delete it</h2>
+      <p>Close the tab, and clear the site data for <code>bananatruck.github.io</code> in your browser's settings. That also clears other projects served from the same address.</p>
+
+      <h2>Questions</h2>
+      <p>Open an issue in the <a href="https://github.com/bananatruck/agent-passport/issues">project's GitHub repository</a>. Issues are public.</p>
+    </main>
+    <script type="module" src="/src/plain.ts"></script>
+  </body>
+</html>
