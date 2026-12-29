@@ -11,6 +11,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/big-shoulders": "6.0.2",
+    "@fontsource/jetbrains-mono": "6.0.1",
+    "@fontsource/public-sans": "6.0.1",
     "agent-passport": "workspace:*",
     "clsx": "2.1.1",
     "lucide-react": "1.75.0",
